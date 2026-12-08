@@ -23564,8 +23564,10 @@ var PipelinesTree = class {
   changed = new vscode6.EventEmitter();
   onDidChangeTreeData = this.changed.event;
   getChildren(node) {
-    if (!node) return this.model.entries().map((entry) => ({ kind: "pipeline", entry }));
+    if (!node) return this.model.folders.filter((folder) => folder.pipelines.size > 0).map((folder) => ({ kind: "repository", folder }));
     switch (node.kind) {
+      case "repository":
+        return [...node.folder.pipelines.values()].map((entry) => ({ kind: "pipeline", entry }));
       case "pipeline": {
         const { stages } = node.entry.graph;
         if (stages.length === 1 && stages[0].implicit) return stages[0].jobs.map((job) => ({ kind: "job", entry: node.entry, stage: stages[0], job }));
@@ -23585,6 +23587,13 @@ var PipelinesTree = class {
     }
   }
   getTreeItem(node) {
+    if (node.kind === "repository") {
+      const item = new vscode6.TreeItem(node.folder.name, vscode6.TreeItemCollapsibleState.Expanded);
+      item.id = `r:${node.folder.root}`;
+      item.iconPath = new vscode6.ThemeIcon("repo");
+      item.tooltip = node.folder.root;
+      return item;
+    }
     const run = this.runs.for(node.entry.file);
     switch (node.kind) {
       case "pipeline": {
@@ -23594,7 +23603,7 @@ var PipelinesTree = class {
         item.contextValue = "pipeline";
         item.resourceUri = vscode6.Uri.file(entry.file);
         const { errors, warnings } = entry.graph;
-        const parts = [this.model.folders.length > 1 ? entry.folder.name : "", run ? `${run.runId} ${run.live ? "running" : resultLabel(run.view.result ?? "pending")}` : ""];
+        const parts = [run ? `${run.runId} ${run.live ? "running" : resultLabel(run.view.result ?? "pending")}` : ""];
         if (errors) parts.push(`${errors} error${errors === 1 ? "" : "s"}`);
         item.description = parts.filter(Boolean).join(" \xB7 ");
         item.iconPath = errors ? new vscode6.ThemeIcon("error", new vscode6.ThemeColor("testing.iconFailed")) : run ? stateIcon(run.live ? "running" : run.view.result) : new vscode6.ThemeIcon("rocket");
@@ -23998,7 +24007,7 @@ Result: ${event.result}`);
     output,
     expandedChanged,
     new Diagnostics(model, runs),
-    vscode7.window.registerTreeDataProvider("azpLocal.pipelines", pipelinesTree),
+    vscode7.window.createTreeView("azpLocal.pipelines", { treeDataProvider: pipelinesTree, showCollapseAll: true }),
     vscode7.window.registerTreeDataProvider("azpLocal.history", historyTree),
     vscode7.workspace.registerTextDocumentContentProvider(LOG_SCHEME, logs),
     vscode7.workspace.registerTextDocumentContentProvider(EXPANDED_SCHEME, expandedProvider),

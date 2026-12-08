@@ -7,6 +7,7 @@ import type { FolderState, PipelineEntry, WorkspaceModel } from './model';
 import type { RunController } from './runs';
 
 export type PipelineNode =
+  | { kind: 'repository'; folder: FolderState }
   | { kind: 'pipeline'; entry: PipelineEntry }
   | { kind: 'stage'; entry: PipelineEntry; stage: GraphStage }
   | { kind: 'job'; entry: PipelineEntry; stage: GraphStage; job: GraphJob }
@@ -44,16 +45,18 @@ export class PipelinesTree implements vscode.TreeDataProvider<PipelineNode> {
   readonly onDidChangeTreeData = this.changed.event;
 
   constructor(
-    private readonly model: WorkspaceModel,
-    private readonly runs: RunController,
+    private readonly model: Pick<WorkspaceModel, 'folders' | 'onDidChange'>,
+    private readonly runs: Pick<RunController, 'for' | 'onDidChange'>,
   ) {
     model.onDidChange(() => this.changed.fire());
     runs.onDidChange(() => this.changed.fire());
   }
 
   getChildren(node?: PipelineNode): PipelineNode[] {
-    if (!node) return this.model.entries().map((entry) => ({ kind: 'pipeline', entry }));
+    if (!node) return this.model.folders.filter((folder) => folder.pipelines.size > 0).map((folder) => ({ kind: 'repository', folder }));
     switch (node.kind) {
+      case 'repository':
+        return [...node.folder.pipelines.values()].map((entry) => ({ kind: 'pipeline', entry }));
       case 'pipeline': {
         const { stages } = node.entry.graph;
         // One implicit stage is not drawn; its jobs hang off the pipeline, as in the portal.
@@ -75,6 +78,13 @@ export class PipelinesTree implements vscode.TreeDataProvider<PipelineNode> {
   }
 
   getTreeItem(node: PipelineNode): vscode.TreeItem {
+    if (node.kind === 'repository') {
+      const item = new vscode.TreeItem(node.folder.name, vscode.TreeItemCollapsibleState.Expanded);
+      item.id = `r:${node.folder.root}`;
+      item.iconPath = new vscode.ThemeIcon('repo');
+      item.tooltip = node.folder.root;
+      return item;
+    }
     const run = this.runs.for(node.entry.file);
     switch (node.kind) {
       case 'pipeline': {
@@ -84,7 +94,7 @@ export class PipelinesTree implements vscode.TreeDataProvider<PipelineNode> {
         item.contextValue = 'pipeline';
         item.resourceUri = vscode.Uri.file(entry.file);
         const { errors, warnings } = entry.graph;
-        const parts = [this.model.folders.length > 1 ? entry.folder.name : '', run ? `${run.runId} ${run.live ? 'running' : resultLabel(run.view.result ?? 'pending')}` : ''];
+        const parts = [run ? `${run.runId} ${run.live ? 'running' : resultLabel(run.view.result ?? 'pending')}` : ''];
         if (errors) parts.push(`${errors} error${errors === 1 ? '' : 's'}`);
         item.description = parts.filter(Boolean).join(' · ');
         item.iconPath = errors ? new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed')) : run ? stateIcon(run.live ? 'running' : run.view.result) : new vscode.ThemeIcon('rocket');

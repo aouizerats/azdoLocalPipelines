@@ -21,7 +21,7 @@ export interface ExtensionApi {
   runs: RunController;
 }
 
-type EntryArg = PipelineNode | PipelineEntry | { file: string } | string | vscode.Uri | undefined;
+type EntryArg = Exclude<PipelineNode, { kind: 'repository' }> | PipelineEntry | { file: string } | string | vscode.Uri | undefined;
 
 export function activate(context: vscode.ExtensionContext): ExtensionApi {
   const model = new WorkspaceModel(context);
@@ -329,7 +329,7 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     output,
     expandedChanged,
     new Diagnostics(model, runs),
-    vscode.window.registerTreeDataProvider('azpLocal.pipelines', pipelinesTree),
+    vscode.window.createTreeView('azpLocal.pipelines', { treeDataProvider: pipelinesTree, showCollapseAll: true }),
     vscode.window.registerTreeDataProvider('azpLocal.history', historyTree),
     vscode.workspace.registerTextDocumentContentProvider(LOG_SCHEME, logs),
     vscode.workspace.registerTextDocumentContentProvider(EXPANDED_SCHEME, expandedProvider),

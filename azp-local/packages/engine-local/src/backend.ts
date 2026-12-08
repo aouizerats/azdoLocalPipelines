@@ -8,7 +8,7 @@ import * as path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { ContainerSpec } from '@azp-local/core';
 import type { DockerClient } from './docker';
-import { extractTar, firstFile, listDirectory, packBuffer, packFiles, type FileEntry } from './workspace';
+import { extractTar, firstFile, listDirectory, packBuffer, packFiles, renameWithRetry, type FileEntry } from './workspace';
 
 export interface BackendPaths {
   /** Pipeline.Workspace / Agent.BuildDirectory */
@@ -88,28 +88,6 @@ export interface ContainerBackendOptions {
   dockerSocket: boolean;
   matchHostedHardware: boolean;
   ensureImage(image: string, log: (line: string) => void): Promise<void>;
-}
-
-/**
- * Renames over an existing file. Windows answers EPERM/EBUSY/EACCES while another
- * handle (a parallel leg, a virus scanner) holds the destination; retry briefly, and
- * if the destination exists by then, another save of the same key has already won.
- */
-async function renameWithRetry(from: string, to: string): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      fs.renameSync(from, to);
-      return;
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') throw err;
-      if (attempt >= 8) {
-        if (fs.existsSync(to)) return;
-        throw err;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
-    }
-  }
 }
 
 const TOOLS_VOLUME = 'azp-local-tools';
@@ -279,7 +257,8 @@ export class ContainerBackend implements JobBackend {
     const final = `${entryBase}.tar`;
     try {
       await pipeline(stream, fs.createWriteStream(partial));
-      await renameWithRetry(partial, final);
+      // Another parallel save may already have populated the cache key.
+      await renameWithRetry(partial, final, { existingIsSuccess: true });
     } finally {
       fs.rmSync(partial, { force: true });
     }

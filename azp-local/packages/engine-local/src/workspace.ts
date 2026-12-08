@@ -4,7 +4,8 @@
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { Readable } from 'node:stream';
+import { pipeline as pipelineCallback, Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import ignore, { type Ignore } from 'ignore';
 import * as tar from 'tar-stream';
 
@@ -151,6 +152,23 @@ export function packBuffer(name: string, data: Buffer | string, mode = 0o644): R
   return Readable.from(pack);
 }
 
+export async function renameWithRetry(from: string, to: string, options: { existingIsSuccess?: boolean } = {}): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') throw error;
+      if (attempt >= 8) {
+        if (options.existingIsSuccess && fs.existsSync(to)) return;
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
+    }
+  }
+}
+
 /**
  * Unpacks a tar stream from the Docker API into a host folder. The API wraps the
  * requested path in its own name; `strip` removes that first component.
@@ -160,8 +178,9 @@ export async function extractTar(stream: Readable, destDir: string, strip: boole
   const extract = tar.extract();
   let files = 0;
   let skippedLinks = 0;
-  const done = new Promise<void>((resolve, reject) => {
-    extract.on('entry', (header, body, next) => {
+  let pendingWrite: Promise<void> | undefined;
+  extract.on('entry', (header, body, next) => {
+    try {
       const parts = header.name.split('/').filter(Boolean);
       const rel = strip ? parts.slice(1) : parts;
       const target = path.join(destDir, ...rel);
@@ -169,24 +188,30 @@ export async function extractTar(stream: Readable, destDir: string, strip: boole
       if (header.type === 'file' && rel.length > 0 && inside) {
         fs.mkdirSync(path.dirname(target), { recursive: true });
         const out = fs.createWriteStream(target);
-        body.pipe(out);
-        out.on('finish', () => {
-          files++;
-          next();
+        pendingWrite = new Promise<void>((resolve) => {
+          pipelineCallback(body, out, (error) => {
+            resolve();
+            if (error) return next(error);
+            files++;
+            next();
+          });
         });
-        out.on('error', reject);
       } else {
         if (header.type === 'symlink' || header.type === 'link') skippedLinks++;
         else if (header.type === 'directory' && inside) fs.mkdirSync(target, { recursive: true });
         body.resume();
         body.on('end', next);
       }
-    });
-    extract.on('finish', resolve);
-    extract.on('error', reject);
+    } catch (error) {
+      next(error instanceof Error ? error : new Error(String(error)));
+    }
   });
-  stream.pipe(extract);
-  await done;
+  try {
+    await pipeline(stream, extract);
+  } finally {
+    // On archive errors, wait for the active file to close before staging cleanup.
+    await pendingWrite;
+  }
   return { files, skippedLinks };
 }
 

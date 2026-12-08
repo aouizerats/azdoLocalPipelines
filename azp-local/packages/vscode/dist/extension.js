@@ -9352,7 +9352,7 @@ var require_streamx = __commonJS({
         fn().then((src) => {
           if (src === null) return out.end();
           if (out.destroying) return;
-          pipeline2(src, out, noop);
+          pipeline3(src, out, noop);
         }).catch((err) => out.destroy(err));
         return out;
       }
@@ -9639,13 +9639,13 @@ var require_streamx = __commonJS({
     }
     function pipelinePromise(...streams) {
       return new Promise((resolve12, reject) => {
-        return pipeline2(...streams, (err) => {
+        return pipeline3(...streams, (err) => {
           if (err) return reject(err);
           resolve12();
         });
       });
     }
-    function pipeline2(stream, ...streams) {
+    function pipeline3(stream, ...streams) {
       const all = Array.isArray(stream) ? [...stream, ...streams] : [stream, ...streams];
       const done = all.length && typeof all[all.length - 1] === "function" ? all.pop() : null;
       if (all.length < 2) throw StreamError.BAD_ARGUMENT("Pipeline requires at least 2 streams");
@@ -9743,7 +9743,7 @@ var require_streamx = __commonJS({
       return s._writev !== Writable.prototype._writev && s._writev !== Duplex.prototype._writev;
     }
     module2.exports = {
-      pipeline: pipeline2,
+      pipeline: pipeline3,
       pipelinePromise,
       isStream,
       isStreamx,
@@ -14597,8 +14597,8 @@ function aggregate(statuses) {
   return "Succeeded";
 }
 var RunState = class {
-  constructor(pipeline2) {
-    this.pipeline = pipeline2;
+  constructor(pipeline3) {
+    this.pipeline = pipeline3;
   }
   pipeline;
   jobs = /* @__PURE__ */ new Map();
@@ -14752,21 +14752,21 @@ var passed = (record2) => {
   const status = record2 && statusOf(record2.result);
   return status === "Succeeded" || status === "SucceededWithIssues";
 };
-function upstreamStages(pipeline2, stage, into = /* @__PURE__ */ new Set()) {
+function upstreamStages(pipeline3, stage, into = /* @__PURE__ */ new Set()) {
   for (const dep of stage.dependsOn) {
     if (into.has(dep)) continue;
     into.add(dep);
-    const upstream = pipeline2.stages.find((s) => s.id === dep);
-    if (upstream) upstreamStages(pipeline2, upstream, into);
+    const upstream = pipeline3.stages.find((s) => s.id === dep);
+    if (upstream) upstreamStages(pipeline3, upstream, into);
   }
   return into;
 }
-function downstreamStages(pipeline2, stageId) {
+function downstreamStages(pipeline3, stageId) {
   const out = /* @__PURE__ */ new Set();
   let grew = true;
   while (grew) {
     grew = false;
-    for (const stage of pipeline2.stages) {
+    for (const stage of pipeline3.stages) {
       if (!out.has(stage.id) && stage.dependsOn.some((dep) => dep === stageId || out.has(dep))) {
         out.add(stage.id);
         grew = true;
@@ -14778,9 +14778,9 @@ function downstreamStages(pipeline2, stageId) {
 function matchesJob(job, wanted) {
   return job.id === wanted || `${job.stageId}.${job.name}` === wanted;
 }
-function createPlan(pipeline2, selection, opts) {
-  const all = pipeline2.stages.flatMap((stage) => stage.jobs);
-  const stageOf = (job) => pipeline2.stages.find((s) => s.id === job.stageId);
+function createPlan(pipeline3, selection, opts) {
+  const all = pipeline3.stages.flatMap((stage) => stage.jobs);
+  const stageOf = (job) => pipeline3.stages.find((s) => s.id === job.stageId);
   const selected = /* @__PURE__ */ new Set();
   const reuse = /* @__PURE__ */ new Map();
   let untilStepId;
@@ -14789,7 +14789,7 @@ function createPlan(pipeline2, selection, opts) {
       all.forEach((job) => selected.add(job.id));
       break;
     case "stage": {
-      const stages = /* @__PURE__ */ new Set([selection.stageId, ...selection.andLater ? downstreamStages(pipeline2, selection.stageId) : []]);
+      const stages = /* @__PURE__ */ new Set([selection.stageId, ...selection.andLater ? downstreamStages(pipeline3, selection.stageId) : []]);
       all.filter((job) => stages.has(job.stageId)).forEach((job) => selected.add(job.id));
       break;
     }
@@ -14819,7 +14819,7 @@ function createPlan(pipeline2, selection, opts) {
         }
       }
     }
-    for (const upstream of upstreamStages(pipeline2, stage)) {
+    for (const upstream of upstreamStages(pipeline3, stage)) {
       for (const other of all.filter((j) => j.stageId === upstream)) {
         if (!selected.has(other.id) && !needed.has(other.id)) needed.add(other.id);
       }
@@ -14833,16 +14833,16 @@ function createPlan(pipeline2, selection, opts) {
     const kept = reuse.get(job.id);
     if (kept) return { job, action: "reuse", reason: `passed in run ${kept.runId}`, reused: kept };
     if (needed.has(job.id)) {
-      const record2 = opts.history?.lastSuccessful(pipeline2.file, job.id);
+      const record2 = opts.history?.lastSuccessful(pipeline3.file, job.id);
       if (record2) return { job, action: "reuse", reason: `needed by the selection; result reused from run ${record2.runId}`, reused: record2 };
       return { job, action: "run", reason: "needed by the selection; no earlier result to reuse" };
     }
     return { job, action: "omit", reason: "not selected" };
   });
-  return { pipeline: pipeline2, selection, jobs, variables: opts.variables ?? {}, buildId: opts.buildId, buildNumber: opts.buildNumber };
+  return { pipeline: pipeline3, selection, jobs, variables: opts.variables ?? {}, buildId: opts.buildId, buildNumber: opts.buildNumber };
 }
-function selectByName(pipeline2, names) {
-  const jobs = pipeline2.stages.flatMap((s) => s.jobs);
+function selectByName(pipeline3, names) {
+  const jobs = pipeline3.stages.flatMap((s) => s.jobs);
   const jobId = (name) => {
     if (jobs.some((j) => matchesJob(j, name))) return name;
     const [base, leg] = name.split(".");
@@ -14851,8 +14851,8 @@ function selectByName(pipeline2, names) {
     return leg ? match.id : `${match.stageId}.${match.name}`;
   };
   const stageId = (name) => {
-    const match = pipeline2.stages.find((s) => s.id.toLowerCase() === name.toLowerCase());
-    if (!match) throw new Error(`No stage named '${name}'. Stages: ${pipeline2.stages.map((s) => s.id).join(", ")}`);
+    const match = pipeline3.stages.find((s) => s.id.toLowerCase() === name.toLowerCase());
+    if (!match) throw new Error(`No stage named '${name}'. Stages: ${pipeline3.stages.map((s) => s.id).join(", ")}`);
     return match.id;
   };
   if (names.step) {
@@ -14869,8 +14869,8 @@ function selectByName(pipeline2, names) {
   if (names.fromStage) return { kind: "stage", stageId: stageId(names.fromStage), andLater: true };
   return { kind: "pipeline" };
 }
-function describeSelection(pipeline2, selection) {
-  const jobName = (id) => pipeline2.stages.flatMap((s) => s.jobs).find((j) => matchesJob(j, id))?.name ?? id;
+function describeSelection(pipeline3, selection) {
+  const jobName = (id) => pipeline3.stages.flatMap((s) => s.jobs).find((j) => matchesJob(j, id))?.name ?? id;
   switch (selection.kind) {
     case "pipeline":
       return "whole pipeline";
@@ -14961,9 +14961,9 @@ function overrideText(step) {
       return `task code from ${o.path}`;
   }
 }
-function knownVariables(pipeline2, stage, job, base, config) {
+function knownVariables(pipeline3, stage, job, base, config) {
   const vars = { ...base };
-  for (const decl of [...pipeline2.variables, ...stage.variables, ...job.variables]) {
+  for (const decl of [...pipeline3.variables, ...stage.variables, ...job.variables]) {
     if (decl.group) {
       for (const [name, entry] of Object.entries(config.variableGroups[decl.group] ?? {})) {
         if (!entry.secret && entry.value !== void 0) vars[name] = entry.value;
@@ -14975,19 +14975,19 @@ function knownVariables(pipeline2, stage, job, base, config) {
   Object.assign(vars, job.matrixLeg?.variables ?? {});
   return vars;
 }
-function buildGraph(pipeline2, base, config, platform = process.platform) {
+function buildGraph(pipeline3, base, config, platform = process.platform) {
   const columns = /* @__PURE__ */ new Map();
   const column = (stage, trail = []) => {
     const cached = columns.get(stage.id);
     if (cached !== void 0) return cached;
     if (trail.includes(stage.id)) return 0;
-    const deps = stage.dependsOn.map((id) => pipeline2.stages.find((s) => s.id === id)).filter((s) => !!s);
+    const deps = stage.dependsOn.map((id) => pipeline3.stages.find((s) => s.id === id)).filter((s) => !!s);
     const value = deps.length ? Math.max(...deps.map((d) => column(d, [...trail, stage.id]))) + 1 : 0;
     columns.set(stage.id, value);
     return value;
   };
-  const stages = pipeline2.stages.map((stage) => {
-    const stageVars = knownVariables(pipeline2, stage, { variables: [] }, base, config);
+  const stages = pipeline3.stages.map((stage) => {
+    const stageVars = knownVariables(pipeline3, stage, { variables: [] }, base, config);
     return {
       id: stage.id,
       displayName: stage.displayName,
@@ -14998,7 +14998,7 @@ function buildGraph(pipeline2, base, config, platform = process.platform) {
       preview: stage.condition !== DEFAULT_CONDITION ? previewCondition(stage.condition, (n) => lookupCI(stageVars, n)) : void 0,
       src: stage.src,
       jobs: stage.jobs.map((job) => {
-        const vars = knownVariables(pipeline2, stage, job, base, config);
+        const vars = knownVariables(pipeline3, stage, job, base, config);
         const known = (name) => lookupCI(vars, name);
         const target = resolveTarget(job, config, platform);
         const tiers = { 1: 0, 2: 0, 3: 0 };
@@ -15041,13 +15041,13 @@ function buildGraph(pipeline2, base, config, platform = process.platform) {
     };
   });
   return {
-    title: path5.basename(pipeline2.file),
-    runName: pipeline2.name,
-    file: pipeline2.file,
-    triggers: pipeline2.triggers,
+    title: path5.basename(pipeline3.file),
+    runName: pipeline3.name,
+    file: pipeline3.file,
+    triggers: pipeline3.triggers,
     stages,
-    errors: pipeline2.diagnostics.filter((d) => d.severity === "error").length,
-    warnings: pipeline2.diagnostics.filter((d) => d.severity === "warning").length
+    errors: pipeline3.diagnostics.filter((d) => d.severity === "error").length,
+    warnings: pipeline3.diagnostics.filter((d) => d.severity === "warning").length
   };
 }
 
@@ -15618,10 +15618,10 @@ function analysePipelines(pipelines, config, platform = process.platform) {
       message: "dockerSocket is enabled: steps can control Docker on this machine, which is equivalent to root on the host."
     });
   }
-  for (const pipeline2 of pipelines) {
-    const errors = pipeline2.diagnostics.filter((d) => d.severity === "error");
+  for (const pipeline3 of pipelines) {
+    const errors = pipeline3.diagnostics.filter((d) => d.severity === "error");
     for (const d of errors) findings.push({ level: "error", area: "Expansion", message: `${d.message} (${describeSource(d.source)})` });
-    const jobs = pipeline2.stages.flatMap((s) => s.jobs);
+    const jobs = pipeline3.stages.flatMap((s) => s.jobs);
     const pools = /* @__PURE__ */ new Map();
     for (const job of jobs) {
       const label = job.container ? `container ${job.container.image}` : job.pool.label || "(default pool)";
@@ -15644,7 +15644,7 @@ function analysePipelines(pipelines, config, platform = process.platform) {
       }
     }
     const groups = /* @__PURE__ */ new Set();
-    for (const decl of [...pipeline2.variables, ...pipeline2.stages.flatMap((s) => s.variables), ...jobs.flatMap((j) => j.variables)]) {
+    for (const decl of [...pipeline3.variables, ...pipeline3.stages.flatMap((s) => s.variables), ...jobs.flatMap((j) => j.variables)]) {
       if (decl.group) groups.add(decl.group);
     }
     for (const group of groups) {
@@ -15730,13 +15730,14 @@ var crypto2 = __toESM(require("node:crypto"), 1);
 var fs7 = __toESM(require("node:fs"), 1);
 var os = __toESM(require("node:os"), 1);
 var path10 = __toESM(require("node:path"), 1);
-var import_promises = require("node:stream/promises");
+var import_promises2 = require("node:stream/promises");
 
 // packages/engine-local/src/workspace.ts
 var import_node_child_process = require("node:child_process");
 var fs6 = __toESM(require("node:fs"), 1);
 var path9 = __toESM(require("node:path"), 1);
 var import_node_stream = require("node:stream");
+var import_promises = require("node:stream/promises");
 var import_ignore = __toESM(require_ignore(), 1);
 var tar = __toESM(require_tar_stream(), 1);
 function git(cwd, args) {
@@ -15852,12 +15853,29 @@ function packBuffer(name, data, mode = 420) {
   pack2.finalize();
   return import_node_stream.Readable.from(pack2);
 }
+async function renameWithRetry(from, to, options = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs6.renameSync(from, to);
+      return;
+    } catch (error) {
+      const code = error.code;
+      if (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES") throw error;
+      if (attempt >= 8) {
+        if (options.existingIsSuccess && fs6.existsSync(to)) return;
+        throw error;
+      }
+      await new Promise((resolve12) => setTimeout(resolve12, 50 * (attempt + 1)));
+    }
+  }
+}
 async function extractTar(stream, destDir, strip2) {
   const extract2 = tar.extract();
   let files = 0;
   let skippedLinks = 0;
-  const done = new Promise((resolve12, reject) => {
-    extract2.on("entry", (header, body, next) => {
+  let pendingWrite;
+  extract2.on("entry", (header, body, next) => {
+    try {
       const parts = header.name.split("/").filter(Boolean);
       const rel = strip2 ? parts.slice(1) : parts;
       const target = path9.join(destDir, ...rel);
@@ -15865,24 +15883,29 @@ async function extractTar(stream, destDir, strip2) {
       if (header.type === "file" && rel.length > 0 && inside) {
         fs6.mkdirSync(path9.dirname(target), { recursive: true });
         const out = fs6.createWriteStream(target);
-        body.pipe(out);
-        out.on("finish", () => {
-          files++;
-          next();
+        pendingWrite = new Promise((resolve12) => {
+          (0, import_node_stream.pipeline)(body, out, (error) => {
+            resolve12();
+            if (error) return next(error);
+            files++;
+            next();
+          });
         });
-        out.on("error", reject);
       } else {
         if (header.type === "symlink" || header.type === "link") skippedLinks++;
         else if (header.type === "directory" && inside) fs6.mkdirSync(target, { recursive: true });
         body.resume();
         body.on("end", next);
       }
-    });
-    extract2.on("finish", resolve12);
-    extract2.on("error", reject);
+    } catch (error) {
+      next(error instanceof Error ? error : new Error(String(error)));
+    }
   });
-  stream.pipe(extract2);
-  await done;
+  try {
+    await (0, import_promises.pipeline)(stream, extract2);
+  } finally {
+    await pendingWrite;
+  }
   return { files, skippedLinks };
 }
 async function firstFile(stream) {
@@ -15911,22 +15934,6 @@ async function firstFile(stream) {
 }
 
 // packages/engine-local/src/backend.ts
-async function renameWithRetry(from, to) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      fs7.renameSync(from, to);
-      return;
-    } catch (err) {
-      const code = err.code;
-      if (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES") throw err;
-      if (attempt >= 8) {
-        if (fs7.existsSync(to)) return;
-        throw err;
-      }
-      await new Promise((resolve12) => setTimeout(resolve12, 50 * (attempt + 1)));
-    }
-  }
-}
 var TOOLS_VOLUME = "azp-local-tools";
 var slug = (text2) => text2.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 var ContainerBackend = class {
@@ -16073,8 +16080,8 @@ var ContainerBackend = class {
     const partial = `${entryBase}.${process.pid}.${crypto2.randomBytes(4).toString("hex")}.partial`;
     const final = `${entryBase}.tar`;
     try {
-      await (0, import_promises.pipeline)(stream, fs7.createWriteStream(partial));
-      await renameWithRetry(partial, final);
+      await (0, import_promises2.pipeline)(stream, fs7.createWriteStream(partial));
+      await renameWithRetry(partial, final, { existingIsSuccess: true });
     } finally {
       fs7.rmSync(partial, { force: true });
     }
@@ -16751,7 +16758,7 @@ async function publish(ctx, sourcePath, artifactName, kind = "pipeline") {
       if (!copied) return { result: "failed", message: `Path does not exist: ${src}` };
       if (copied.skippedLinks > 0) ctx.warn(`${copied.skippedLinks} symbolic link(s) in ${src} were not copied into the artifact.`);
       if (!fs8.existsSync(dest)) {
-        fs8.renameSync(staged, dest);
+        await renameWithRetry(staged, dest);
       } else {
         if (!fs8.statSync(dest).isDirectory()) {
           return { result: "failed", message: `Artifact '${name}' cannot be merged because its destination is not a directory.` };
@@ -22784,15 +22791,15 @@ var WorkspaceModel = class {
     return picked?.entry;
   }
 };
-function findJob(pipeline2, jobId) {
-  return pipeline2.stages.flatMap((s) => s.jobs).find((j) => j.id === jobId);
+function findJob(pipeline3, jobId) {
+  return pipeline3.stages.flatMap((s) => s.jobs).find((j) => j.id === jobId);
 }
-function findStep(pipeline2, jobId, stepId) {
-  return findJob(pipeline2, jobId)?.steps.find((s) => s.id === stepId);
+function findStep(pipeline3, jobId, stepId) {
+  return findJob(pipeline3, jobId)?.steps.find((s) => s.id === stepId);
 }
-function templateUse(pipeline2, file) {
+function templateUse(pipeline3, file) {
   const inFile = (src) => !!src && samePath(src.file, file);
-  for (const stage of pipeline2.stages) {
+  for (const stage of pipeline3.stages) {
     if (!stage.implicit && inFile(stage.src)) return { focus: stage.id, includedAt: stage.src.via };
     for (const job of stage.jobs) {
       const src = [job.src, ...job.steps.filter((s) => !s.implicit).map((s) => s.src), ...job.variables.map((v) => v.src)].find(inFile);
@@ -22801,7 +22808,7 @@ function templateUse(pipeline2, file) {
     const variable = stage.variables.find((v) => inFile(v.src));
     if (variable) return { focus: stage.implicit ? void 0 : stage.id, includedAt: variable.src.via };
   }
-  return { includedAt: pipeline2.variables.find((v) => inFile(v.src))?.src?.via };
+  return { includedAt: pipeline3.variables.find((v) => inFile(v.src))?.src?.via };
 }
 function toLocation(src) {
   return new vscode.Location(vscode.Uri.file(src.file), new vscode.Position(Math.max(0, src.line - 1), Math.max(0, src.column - 1)));
@@ -22952,9 +22959,9 @@ function toProblem(root, d) {
     includedFrom: via ? { file: shown(root, via.file), line: via.line, src: { file: via.file, line: via.line, column: via.column } } : void 0
   };
 }
-function collectProblems(root, pipeline2, config) {
-  const own = shown(root, pipeline2.file);
-  const rows = [...config.diagnostics, ...pipeline2.diagnostics].map((d) => toProblem(root, d));
+function collectProblems(root, pipeline3, config) {
+  const own = shown(root, pipeline3.file);
+  const rows = [...config.diagnostics, ...pipeline3.diagnostics].map((d) => toProblem(root, d));
   const fileRank = (p) => p.file === own ? 0 : p.file ? 1 : 2;
   return rows.sort(
     (a, b) => RANK[a.severity] - RANK[b.severity] || fileRank(a) - fileRank(b) || (a.file ?? "").localeCompare(b.file ?? "") || (a.line ?? 0) - (b.line ?? 0) || (a.column ?? 0) - (b.column ?? 0)
@@ -23359,8 +23366,8 @@ var RunController = class {
       return void 0;
     }
     const fresh = this.model.load(entry.folder, entry.file);
-    const { pipeline: pipeline2 } = fresh.loaded;
-    const errors = pipeline2.diagnostics.filter((d) => d.severity === "error");
+    const { pipeline: pipeline3 } = fresh.loaded;
+    const errors = pipeline3.diagnostics.filter((d) => d.severity === "error");
     if (errors.length > 0) {
       void vscode5.window.showErrorMessage(`The pipeline has ${errors.length} error(s), so nothing was run. First: ${errors[0].message}`);
       return void 0;
@@ -23370,8 +23377,8 @@ var RunController = class {
     const settings = vscode5.workspace.getConfiguration("azpLocal");
     const inputs = this.model.inputs(entry.file);
     const buildId = store.nextBuildId();
-    const buildNumber = formatBuildNumber(pipeline2.name, /* @__PURE__ */ new Date(), buildId, (base) => store.revision(base), fresh.loaded.staticVariables);
-    const plan = createPlan(pipeline2, selection, { history: store, variables: inputs.variables, buildId, buildNumber });
+    const buildNumber = formatBuildNumber(pipeline3.name, /* @__PURE__ */ new Date(), buildId, (base) => store.revision(base), fresh.loaded.staticVariables);
+    const plan = createPlan(pipeline3, selection, { history: store, variables: inputs.variables, buildId, buildNumber });
     if (!plan.jobs.some((j) => j.action === "run")) {
       void vscode5.window.showInformationMessage("Nothing to run: every job in that selection already passed.");
       return void 0;
@@ -23387,7 +23394,7 @@ var RunController = class {
       counter: (prefix, seed) => store.counter(prefix, seed)
     });
     const view = new RunView(plan.jobs.map((j) => ({ jobId: j.job.id, action: j.action })));
-    const shown2 = { folder, runId: "", pipeline: pipeline2, view, logs: /* @__PURE__ */ new Map(), live: true, selection: describeSelection(pipeline2, selection) };
+    const shown2 = { folder, runId: "", pipeline: pipeline3, view, logs: /* @__PURE__ */ new Map(), live: true, selection: describeSelection(pipeline3, selection) };
     const session = startRun({
       engine,
       plan,
@@ -23459,14 +23466,14 @@ var RunController = class {
       void vscode5.window.showInformationMessage("A run is in progress; open past runs when it has finished.");
       return void 0;
     }
-    const pipeline2 = folder.store.readPipeline(meta.runId);
-    if (!pipeline2) {
+    const pipeline3 = folder.store.readPipeline(meta.runId);
+    if (!pipeline3) {
       void vscode5.window.showWarningMessage(`Run ${meta.runId} can no longer be read from the run store.`);
       return void 0;
     }
     const view = new RunView(folder.store.readPlan(meta.runId).map((p) => ({ jobId: p.jobId, action: p.action })));
     for (const event of folder.store.readEvents(meta.runId)) view.apply(event);
-    this.shown = { folder, runId: meta.runId, pipeline: pipeline2, view, logs: /* @__PURE__ */ new Map(), live: false, selection: describeSelection(pipeline2, meta.selection) };
+    this.shown = { folder, runId: meta.runId, pipeline: pipeline3, view, logs: /* @__PURE__ */ new Map(), live: false, selection: describeSelection(pipeline3, meta.selection) };
     this.changed.fire();
     return this.shown;
   }

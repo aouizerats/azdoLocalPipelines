@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import picomatch from 'picomatch';
 import type { StepContext, StepOutcome } from '../context';
-import { listDirectory, listWorkspaceFiles } from '../workspace';
+import { listDirectory, listWorkspaceFiles, renameWithRetry } from '../workspace';
 
 const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
@@ -148,7 +148,7 @@ export async function publish(
       if (copied.skippedLinks > 0) ctx.warn(`${copied.skippedLinks} symbolic link(s) in ${src} were not copied into the artifact.`);
 
       if (!fs.existsSync(dest)) {
-        fs.renameSync(staged, dest);
+        await renameWithRetry(staged, dest);
       } else {
         if (!fs.statSync(dest).isDirectory()) {
           return { result: 'failed', message: `Artifact '${name}' cannot be merged because its destination is not a directory.` };

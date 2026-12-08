@@ -3,7 +3,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { formatDuration, resultLabel, type GraphJob, type GraphStage, type GraphStep, type JobState, type RunMeta, type StepState } from '@azp-local/core';
-import type { FolderState, PipelineEntry, WorkspaceModel } from './model';
+import { samePath, type FolderState, type PipelineEntry, type WorkspaceModel } from './model';
 import type { RunController } from './runs';
 
 export type PipelineNode =
@@ -185,8 +185,8 @@ export class HistoryTree implements vscode.TreeDataProvider<RunNode> {
   readonly onDidChangeTreeData = this.changed.event;
 
   constructor(
-    private readonly model: WorkspaceModel,
-    private readonly runs: RunController,
+    private readonly model: Pick<WorkspaceModel, 'folders' | 'onDidChange'>,
+    private readonly runs: Pick<RunController, 'shown' | 'onDidChange' | 'onDidFinish'>,
   ) {
     model.onDidChange(() => this.changed.fire());
     runs.onDidFinish(() => this.changed.fire());
@@ -220,13 +220,15 @@ export class HistoryTree implements vscode.TreeDataProvider<RunNode> {
     const item = new vscode.TreeItem(`${meta.runId} · ${selection}`, vscode.TreeItemCollapsibleState.None);
     item.id = `${folder.root}:${meta.runId}`;
     item.contextValue = 'run';
-    const live = this.runs.shown?.runId === meta.runId && this.runs.shown.live;
+    const live = this.runs.shown?.runId === meta.runId && this.runs.shown.live && samePath(this.runs.shown.folder.root, folder.root);
     item.iconPath = stateIcon(live ? 'running' : (meta.result ?? 'canceled'));
     const took = meta.finishedAt ? formatDuration(meta.finishedAt - meta.startedAt) : live ? 'running' : 'interrupted';
-    item.description = `${path.relative(folder.root, meta.pipelineFile)} · ${took} · ${new Date(meta.startedAt).toLocaleString()}`;
-    item.tooltip = new vscode.MarkdownString(
+    item.description = `${folder.name} · ${path.relative(folder.root, meta.pipelineFile)} · ${took} · ${new Date(meta.startedAt).toLocaleString()}`;
+    const tooltip = new vscode.MarkdownString(
       [`**${meta.runId}** build \`${meta.buildNumber}\``, `Result: ${live ? 'running' : resultLabel(meta.result ?? 'canceled')}`, ...(meta.gaps ?? []).map((gap) => `- ${gap}`)].join('\n\n'),
     );
+    tooltip.appendText(`\n\nWorkspace folder: ${folder.name} (${folder.root})`);
+    item.tooltip = tooltip;
     item.command = { command: 'azpLocal.openRun', title: 'Open run', arguments: [node] };
     return item;
   }

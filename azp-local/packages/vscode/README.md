@@ -12,7 +12,7 @@ It complements Microsoft's [Azure Pipelines](https://marketplace.visualstudio.co
 | **Graph** | Stages as columns, jobs as cards with their matrix legs, arrows for `dependsOn`, badges for conditions and task tiers. Live while running. |
 | **Step logs** | Read-only documents with timestamps, folding `##[group]` sections, and file references that link to your source. |
 | **Run summary** | Result, duration, test results, coverage, artifacts, uploaded summaries, and the list of what did not run as it would on Azure DevOps. |
-| **Runs view** | Past local runs. Opening one restores its graph and logs. |
+| **Runs view** | Past local runs, identified by workspace folder and pipeline. Opening one restores its graph and logs. |
 | **In the editor** | *Run pipeline / stage / job* and *Show in graph* above stages and jobs. Expansion errors and failed steps as diagnostics. |
 | **Testing view** | JUnit results published by a step appear as test results, linked to source. |
 

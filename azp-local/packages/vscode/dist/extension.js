@@ -23703,13 +23703,17 @@ var HistoryTree = class {
     const item = new vscode6.TreeItem(`${meta.runId} \xB7 ${selection}`, vscode6.TreeItemCollapsibleState.None);
     item.id = `${folder.root}:${meta.runId}`;
     item.contextValue = "run";
-    const live = this.runs.shown?.runId === meta.runId && this.runs.shown.live;
+    const live = this.runs.shown?.runId === meta.runId && this.runs.shown.live && samePath(this.runs.shown.folder.root, folder.root);
     item.iconPath = stateIcon(live ? "running" : meta.result ?? "canceled");
     const took = meta.finishedAt ? formatDuration(meta.finishedAt - meta.startedAt) : live ? "running" : "interrupted";
-    item.description = `${path24.relative(folder.root, meta.pipelineFile)} \xB7 ${took} \xB7 ${new Date(meta.startedAt).toLocaleString()}`;
-    item.tooltip = new vscode6.MarkdownString(
+    item.description = `${folder.name} \xB7 ${path24.relative(folder.root, meta.pipelineFile)} \xB7 ${took} \xB7 ${new Date(meta.startedAt).toLocaleString()}`;
+    const tooltip = new vscode6.MarkdownString(
       [`**${meta.runId}** build \`${meta.buildNumber}\``, `Result: ${live ? "running" : resultLabel(meta.result ?? "canceled")}`, ...(meta.gaps ?? []).map((gap) => `- ${gap}`)].join("\n\n")
     );
+    tooltip.appendText(`
+
+Workspace folder: ${folder.name} (${folder.root})`);
+    item.tooltip = tooltip;
     item.command = { command: "azpLocal.openRun", title: "Open run", arguments: [node] };
     return item;
   }

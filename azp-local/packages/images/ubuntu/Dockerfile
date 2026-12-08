@@ -24,6 +24,17 @@ RUN apt-get update \
  && ln -sf /usr/bin/python3 /usr/local/bin/python \
  && rm -rf /var/lib/apt/lists/*
 
+# Mike Farah yq: provide the same command used by Azure Pipelines script steps.
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) yq_arch=amd64 ;; \
+      arm64) yq_arch=arm64 ;; \
+      *) echo "Unsupported architecture for yq" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_${yq_arch}" -o /usr/local/bin/yq; \
+    chmod 0755 /usr/local/bin/yq; \
+    yq --version
+
 # Node.js: the newest release of the chosen major line. UseNode@1 can select another.
 RUN set -eu; \
     case "$(dpkg --print-architecture)" in amd64) arch=x64 ;; arm64) arch=arm64 ;; *) echo "Unsupported architecture" >&2; exit 1 ;; esac; \

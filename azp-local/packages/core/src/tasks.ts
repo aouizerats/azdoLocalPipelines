@@ -12,6 +12,7 @@ export const BUILT_IN_TASKS = new Set([
   'usenode',
   'nodetool',
   'cache',
+  'copyfiles',
   'publishpipelineartifact',
   'downloadpipelineartifact',
   'publishbuildartifacts',

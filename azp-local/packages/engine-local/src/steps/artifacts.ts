@@ -8,6 +8,23 @@ import { listDirectory, listWorkspaceFiles } from '../workspace';
 const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+const artifactLocks = new Map<string, Promise<void>>();
+
+async function withArtifactLock<T>(key: string, action: () => Promise<T>): Promise<T> {
+  const previous = artifactLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  artifactLocks.set(key, current);
+  await previous;
+  try {
+    return await action();
+  } finally {
+    release();
+    if (artifactLocks.get(key) === current) artifactLocks.delete(key);
+  }
+}
 
 /**
  * Why an artifact name cannot be used, or undefined when it can. Names come from the YAML,
@@ -88,22 +105,100 @@ export async function checkout(ctx: StepContext, repository: string): Promise<St
   return { result: 'succeeded' };
 }
 
-export async function publish(ctx: StepContext, sourcePath: string, artifactName: string): Promise<StepOutcome> {
+export async function publish(
+  ctx: StepContext,
+  sourcePath: string,
+  artifactName: string,
+  kind: 'build' | 'pipeline' = 'pipeline',
+): Promise<StepOutcome> {
   const { backend, io } = ctx;
   const name = artifactName || ctx.job.name;
   const src = ctx.resolve(sourcePath || backend.paths.artifacts);
-  const dest = artifactPath(path.join(io.runDir, 'artifacts'), name);
-  if (!dest) return { result: 'failed', message: artifactNameProblem(name) ?? `Artifact name '${name}' is not allowed.` };
-  if (fs.existsSync(dest)) {
-    return { result: 'failed', message: `Artifact '${name}' already exists in this run. Artifact names must be unique.` };
-  }
-  const copied = await backend.copyOut(src, dest);
-  if (!copied) return { result: 'failed', message: `Path does not exist: ${src}` };
-  if (copied.skippedLinks > 0) ctx.warn(`${copied.skippedLinks} symbolic link(s) in ${src} were not copied into the artifact.`);
-  ctx.log(`Published artifact '${name}': ${copied.files} file(s) from ${src}`);
-  ctx.log(`Stored at ${dest}`);
-  ctx.emit({ type: 'artifact', jobId: ctx.job.id, name, path: dest, files: copied.files });
-  return { result: 'succeeded' };
+  const artifactsDir = path.join(io.runDir, 'artifacts');
+  const dest = artifactPath(artifactsDir, name);
+  const typeFile = artifactPath(path.join(io.runDir, 'artifact-types'), name);
+  if (!dest || !typeFile) return { result: 'failed', message: artifactNameProblem(name) ?? `Artifact name '${name}' is not allowed.` };
+  const lockKey = process.platform === 'win32' ? dest.toLowerCase() : dest;
+  return withArtifactLock(lockKey, async () => {
+    const storedKind = fs.existsSync(typeFile) ? fs.readFileSync(typeFile, 'utf8') : undefined;
+    if (kind === 'pipeline' && fs.existsSync(dest)) {
+      return { result: 'failed', message: `Artifact '${name}' already exists in this run. Artifact names must be unique.` };
+    }
+    if (kind === 'build' && (storedKind === 'pipeline' || (fs.existsSync(dest) && storedKind !== 'build'))) {
+      return { result: 'failed', message: `Build artifact '${name}' cannot be merged with a pipeline artifact.` };
+    }
+
+    if (kind === 'pipeline') {
+      const copied = await backend.copyOut(src, dest);
+      if (!copied) return { result: 'failed', message: `Path does not exist: ${src}` };
+      fs.mkdirSync(path.dirname(typeFile), { recursive: true });
+      fs.writeFileSync(typeFile, 'pipeline');
+      if (copied.skippedLinks > 0) ctx.warn(`${copied.skippedLinks} symbolic link(s) in ${src} were not copied into the artifact.`);
+      ctx.log(`Published artifact '${name}': ${copied.files} file(s) from ${src}`);
+      ctx.log(`Stored at ${dest}`);
+      ctx.emit({ type: 'artifact', jobId: ctx.job.id, name, path: dest, files: copied.files });
+      return { result: 'succeeded' };
+    }
+
+    fs.mkdirSync(artifactsDir, { recursive: true });
+    const staged = fs.mkdtempSync(path.join(artifactsDir, `.${name}-`));
+    try {
+      const copied = await backend.copyOut(src, staged);
+      if (!copied) return { result: 'failed', message: `Path does not exist: ${src}` };
+      if (copied.skippedLinks > 0) ctx.warn(`${copied.skippedLinks} symbolic link(s) in ${src} were not copied into the artifact.`);
+
+      if (!fs.existsSync(dest)) {
+        fs.renameSync(staged, dest);
+      } else {
+        if (!fs.statSync(dest).isDirectory()) {
+          return { result: 'failed', message: `Artifact '${name}' cannot be merged because its destination is not a directory.` };
+        }
+        const existing = listDirectory(dest);
+        const incoming = listDirectory(staged);
+        const normalize = (relativePath: string) => (process.platform === 'win32' ? relativePath.toLowerCase() : relativePath);
+        const collision = incoming.find((file) => {
+          const incomingPath = normalize(file.rel);
+          const target = path.join(dest, ...file.rel.split('/'));
+          return (
+            fs.existsSync(target) ||
+            existing.some((existingFile) => {
+              const existingPath = normalize(existingFile.rel);
+              return (
+                incomingPath === existingPath ||
+                incomingPath.startsWith(`${existingPath}/`) ||
+                existingPath.startsWith(`${incomingPath}/`)
+              );
+            })
+          );
+        });
+        if (collision) {
+          return { result: 'failed', message: `Artifact '${name}' cannot be merged: file collision at '${collision.rel}'.` };
+        }
+
+        const created: string[] = [];
+        try {
+          for (const file of incoming) {
+            const target = path.join(dest, ...file.rel.split('/'));
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.copyFileSync(file.abs, target, fs.constants.COPYFILE_EXCL);
+            created.push(target);
+          }
+        } catch (error) {
+          for (const file of created) fs.rmSync(file, { force: true });
+          throw error;
+        }
+      }
+
+      fs.mkdirSync(path.dirname(typeFile), { recursive: true });
+      fs.writeFileSync(typeFile, 'build');
+      ctx.log(`Published build artifact '${name}': ${copied.files} file(s) from ${src}`);
+      ctx.log(`Stored at ${dest}`);
+      ctx.emit({ type: 'artifact', jobId: ctx.job.id, name, path: dest, files: copied.files });
+      return { result: 'succeeded' };
+    } finally {
+      if (fs.existsSync(staged)) fs.rmSync(staged, { recursive: true, force: true });
+    }
+  });
 }
 
 export async function download(

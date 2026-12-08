@@ -43,6 +43,7 @@ import { LineSplitter, maskSecrets, parseLoggingCommand, type LoggingCommand } f
 import { artifactNameProblem, artifactPath, checkout, download, publish } from './steps/artifacts';
 import { cache } from './steps/cache';
 import { runReplacementScript, runTaskFromFolder } from './steps/custom';
+import { copyFiles } from './steps/copy';
 import { useNode } from './steps/node';
 import { publishCoverage, publishTestResults } from './steps/publish';
 import { runScript, runScriptTask } from './steps/script';
@@ -761,10 +762,12 @@ class JobRunner {
         return useNode(ctx);
       case 'cache':
         return cache(ctx);
+      case 'copyfiles':
+        return copyFiles(ctx);
       case 'publishpipelineartifact':
-        return publish(ctx, ctx.input('targetPath', 'path') ?? p.workspace, ctx.input('artifact', 'artifactName') ?? '');
+        return publish(ctx, ctx.input('targetPath', 'path') ?? p.workspace, ctx.input('artifact', 'artifactName') ?? '', 'pipeline');
       case 'publishbuildartifacts':
-        return publish(ctx, ctx.input('PathtoPublish') ?? p.artifacts, ctx.input('ArtifactName') ?? 'drop');
+        return publish(ctx, ctx.input('PathtoPublish') ?? p.artifacts, ctx.input('ArtifactName') ?? 'drop', 'build');
       case 'downloadpipelineartifact':
         return download(ctx, {
           source: (ctx.input('buildType', 'source') ?? 'current').toLowerCase() === 'specific' ? 'another pipeline' : 'current',

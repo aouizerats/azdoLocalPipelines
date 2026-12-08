@@ -346,6 +346,15 @@
     "configuration": {
       "title": "Pipelines (local)",
       "properties": {
+        "azpLocal.centralConfigPath": {
+          "type": "string",
+          "default": "",
+          "description": "Central .azp-local.yml configuration path. Supports both directory (C:\\NG\\Tools\\devops-templates) and file path (C:\\NG\\Tools\\devops-templates\\.azp-local.yml). Used when no project .azp-local.yml exists.",
+          "examples": [
+            "C:\\NG\\Tools\\devops-templates",
+            "C:\\NG\\Tools\\devops-templates\\.azp-local.yml"
+          ]
+        },
         "azpLocal.engine": {
           "type": "string",
           "enum": [

@@ -86,7 +86,7 @@ Secrets for variable groups come from `AZP_SECRET_<NAME>` environment variables,
 | Source positions through expansion, with the include chain (D2) | Built |
 | Planner: whole pipeline, stage, "from here", job, step, re-run failed; reuse of earlier results | Built |
 | Local engine: container per job, exec per step, logging commands, step controls, output variables across jobs and stages, artifacts, `Cache@2`, service containers, container jobs, cancellation, timeouts, retries | Built. Tested in host mode and against a stand-in Docker daemon, and run in real containers on one setup; see "Not yet verified" |
-| Tier 1 tasks: script family, `checkout`, `download`, `publish`, `Cache@2`, `UseNode@1`, `NodeTool@0`, pipeline/build artifact tasks, `PublishTestResults@2` (JUnit), `PublishCodeCoverageResults` (Cobertura, lcov) | Built |
+| Tier 1 tasks: script family, `checkout`, `download`, `publish`, `Cache@2`, `CopyFiles@2`, `UseNode@1`, `NodeTool@0`, pipeline/build artifact tasks, `PublishTestResults@2` (JUnit), `PublishCodeCoverageResults` (Cobertura, lcov) | Built |
 | Tier 2: a task's own Node handler | From a folder mapped in `.azp-local.yml`. Downloading packages from an organisation is phase 4 |
 | Tier 3 and D6: unsupported steps drawn as such, job "succeeded with gaps", summary lists them | Built |
 | Windows host mode, opt-in | Built and run end to end on Windows 10 |
@@ -105,6 +105,7 @@ Secrets for variable groups come from `AZP_SECRET_<NAME>` environment variables,
 - `${{ variables.x }}` in a template expression sees pipeline-level and predefined variables, not stage- or job-level ones.
 - A matrix computed at run time (`matrix: $[ ... ]`) is shown as a single leg.
 - `PublishTestResults@2` reads JUnit only; other formats are reported as not run.
+- `CopyFiles@2` supports relative file patterns, exclusions, flattening, overwrite, and timestamp preservation. Cleaning the target, retries, and absolute or parent-relative patterns are not supported.
 - Doctor does not yet list commands a pipeline calls that the image lacks.
 - Reusing an earlier job result does not check whether the YAML changed since.
 - Multi-root workspaces are handled per folder; one run at a time.

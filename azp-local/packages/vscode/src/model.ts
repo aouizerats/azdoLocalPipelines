@@ -62,6 +62,10 @@ export class WorkspaceModel implements vscode.Disposable {
         // Unsaved edits to a pipeline, one of its templates or the config file redraw everything.
         if (event.contentChanges.length > 0 && this.concerns(event.document.uri.fsPath)) this.schedule(400);
       }),
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        // Refresh when azp-local settings change
+        if (event.affectsConfiguration('azpLocal.centralConfigPath')) this.schedule();
+      }),
     );
     this.refresh();
   }
@@ -124,7 +128,16 @@ export class WorkspaceModel implements vscode.Disposable {
     for (const wf of vscode.workspace.workspaceFolders ?? []) {
       if (wf.uri.scheme !== 'file') continue;
       const root = wf.uri.fsPath;
-      const config = loadConfig(root, this.readFile);
+      
+      // Get VS Code settings for this workspace
+      const settings = vscode.workspace.getConfiguration('azpLocal', wf);
+      const vscodeSettings = {
+        azpLocal: {
+          centralConfigPath: settings.get<string>('centralConfigPath'),
+        },
+      };
+      
+      const config = loadConfig(root, this.readFile, vscodeSettings);
       const previous = this.folders.find((f) => samePath(f.root, root));
       const folder: FolderState = {
         root,

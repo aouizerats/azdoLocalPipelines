@@ -273,6 +273,179 @@ stages:
     expect(finished).toMatchObject({ outputs: { 'meta.version': '1.4.2' } });
   });
 
+  it('copies matching configuration files before publishing their directory', async () => {
+    fs.mkdirSync(path.join(workspace, 'backend'), { recursive: true });
+    fs.writeFileSync(path.join(workspace, 'backend', 'configuration.yaml'), 'sections: []');
+    fs.writeFileSync(path.join(workspace, 'backend', 'ignored-configuration.yaml'), 'excluded');
+    fs.writeFileSync(path.join(workspace, 'backend', 'other.txt'), 'not configuration');
+    const out = await run(`
+pool: testpool
+steps:
+  - task: CopyFiles@2
+    inputs:
+      contents: |
+        backend/*configuration*.yaml
+        !backend/ignored-configuration.yaml
+      targetFolder: $(Build.ArtifactStagingDirectory)/config
+  - task: PublishBuildArtifacts@1
+    inputs:
+      pathToPublish: $(Build.ArtifactStagingDirectory)/config/backend
+      artifactName: ConfigFiles
+`);
+    expect(out.result).toBe('succeeded');
+    expect(out.gaps).toEqual([]);
+    const artifact = path.join(storeDir, 'runs', out.runId, 'artifacts', 'ConfigFiles');
+    expect(fs.readFileSync(path.join(artifact, 'configuration.yaml'), 'utf8')).toBe('sections: []');
+    expect(fs.existsSync(path.join(artifact, 'other.txt'))).toBe(false);
+    expect(fs.existsSync(path.join(artifact, 'ignored-configuration.yaml'))).toBe(false);
+  });
+
+  it('reports unsupported copy options and missing source folders', async () => {
+    const unsupported = await run(`
+pool: testpool
+steps:
+  - task: CopyFiles@2
+    inputs:
+      targetFolder: $(Build.ArtifactStagingDirectory)
+      CleanTargetFolder: true
+`);
+    expect(unsupported.result).toBe('succeededWithGaps');
+    expect(unsupported.logs('__default.Job', 'step1')).toContain('does not yet support CleanTargetFolder');
+
+    const missing = await run(`
+pool: testpool
+steps:
+  - task: CopyFiles@2
+    inputs:
+      SourceFolder: missing-folder
+      TargetFolder: $(Build.ArtifactStagingDirectory)
+`);
+    expect(missing.result).toBe('failed');
+    expect(missing.logs('__default.Job', 'step1')).toContain('source folder does not exist');
+  });
+
+  it('merges parallel build-artifact uploads and downloads the merged files in parallel', async () => {
+    const out = await run(`
+jobs:
+  - job: left
+    pool: testpool
+    steps:
+      - checkout: none
+      - script: node -e "const fs=require('fs');const p=require('path').join(process.env.BUILD_ARTIFACTSTAGINGDIRECTORY,'left.txt');fs.writeFileSync(p,'left')"
+      - task: PublishBuildArtifacts@1
+        inputs:
+          PathtoPublish: $(Build.ArtifactStagingDirectory)
+          ArtifactName: shared
+  - job: right
+    pool: testpool
+    steps:
+      - checkout: none
+      - script: node -e "const fs=require('fs');const p=require('path').join(process.env.BUILD_ARTIFACTSTAGINGDIRECTORY,'right.txt');fs.writeFileSync(p,'right')"
+      - task: PublishBuildArtifacts@1
+        inputs:
+          PathtoPublish: $(Build.ArtifactStagingDirectory)
+          ArtifactName: shared
+  - job: consumeLeft
+    pool: testpool
+    dependsOn: [left, right]
+    steps:
+      - checkout: none
+      - download: current
+        artifact: shared
+      - script: node -e "const fs=require('fs');const p=require('path').join(process.env.PIPELINE_WORKSPACE,'shared');if(fs.readFileSync(require('path').join(p,'left.txt'),'utf8')!=='left'||fs.readFileSync(require('path').join(p,'right.txt'),'utf8')!=='right')process.exit(1)"
+  - job: consumeRight
+    pool: testpool
+    dependsOn: [left, right]
+    steps:
+      - checkout: none
+      - download: current
+        artifact: shared
+      - script: node -e "const fs=require('fs');const p=require('path').join(process.env.PIPELINE_WORKSPACE,'shared');if(fs.readFileSync(require('path').join(p,'left.txt'),'utf8')!=='left'||fs.readFileSync(require('path').join(p,'right.txt'),'utf8')!=='right')process.exit(1)"
+`);
+    expect(out.result).toBe('succeeded');
+    expect(out.view.job('__default.consumeLeft').state).toBe('succeeded');
+    expect(out.view.job('__default.consumeRight').state).toBe('succeeded');
+    expect(out.view.artifacts.filter((artifact) => artifact.name === 'shared')).toHaveLength(2);
+  });
+
+  it('rejects colliding build-artifact files and keeps pipeline artifact names unique', async () => {
+    const buildOut = await run(`
+jobs:
+  - job: left
+    pool: testpool
+    steps:
+      - checkout: none
+      - script: node -e "require('fs').writeFileSync(require('path').join(process.env.BUILD_ARTIFACTSTAGINGDIRECTORY,'same.txt'),'left')"
+      - task: PublishBuildArtifacts@1
+        name: publish
+        inputs:
+          PathtoPublish: $(Build.ArtifactStagingDirectory)
+          ArtifactName: shared
+  - job: right
+    pool: testpool
+    steps:
+      - checkout: none
+      - script: node -e "require('fs').writeFileSync(require('path').join(process.env.BUILD_ARTIFACTSTAGINGDIRECTORY,'same.txt'),'right')"
+      - task: PublishBuildArtifacts@1
+        name: publish
+        inputs:
+          PathtoPublish: $(Build.ArtifactStagingDirectory)
+          ArtifactName: shared
+`);
+    expect(buildOut.result).toBe('failed');
+    const publishLogs = ['__default.left', '__default.right'].map((jobId) => buildOut.logs(jobId, 'publish'));
+    expect(publishLogs.some((log) => log.includes("file collision at 'same.txt'"))).toBe(true);
+
+    const pipelineOut = await run(`
+jobs:
+  - job: left
+    pool: testpool
+    steps:
+      - checkout: none
+      - task: PublishPipelineArtifact@1
+        inputs:
+          targetPath: $(Build.SourcesDirectory)
+          artifact: shared
+  - job: right
+    pool: testpool
+    steps:
+      - checkout: none
+      - task: PublishPipelineArtifact@1
+        inputs:
+          targetPath: $(Build.SourcesDirectory)
+          artifact: shared
+`);
+    expect(pipelineOut.result).toBe('failed');
+    const pipelineLogs = ['__default.left', '__default.right'].map((jobId) => pipelineOut.logs(jobId, 'step2'));
+    expect(pipelineLogs.some((log) => log.includes("Artifact 'shared' already exists in this run"))).toBe(true);
+
+    const mixedOut = await run(`
+jobs:
+  - job: pipeline
+    pool: testpool
+    steps:
+      - checkout: none
+      - task: PublishPipelineArtifact@1
+        inputs:
+          targetPath: $(Build.SourcesDirectory)
+          artifact: shared
+  - job: build
+    pool: testpool
+    dependsOn: pipeline
+    steps:
+      - checkout: none
+      - task: PublishBuildArtifacts@1
+        name: publish
+        inputs:
+          PathtoPublish: $(Build.ArtifactStagingDirectory)
+          ArtifactName: shared
+`);
+    expect(mixedOut.result).toBe('failed');
+    expect(mixedOut.logs('__default.build', 'publish')).toContain(
+      "Build artifact 'shared' cannot be merged with a pipeline artifact.",
+    );
+  });
+
   it('runs nothing when the isolation approval is declined', async () => {
     const marker = path.join(tmp, 'ran-anyway.txt');
     let asked: IsolationRisk[] = [];
@@ -474,6 +647,45 @@ jobs:
     expect(second.view.job('__default.build')).toMatchObject({ state: 'succeeded', reused: true, steps: [] });
     expect(second.view.job('__default.use').state).toBe('succeeded');
     expect(second.events.filter((e) => e.type === 'job.started').map((e) => (e as { jobId: string }).jobId)).toEqual(['__default.use']);
+  });
+
+  it('downloads a merged build artifact from reused jobs', async () => {
+    const yaml = `
+jobs:
+  - job: left
+    pool: testpool
+    steps:
+      - checkout: none
+      - script: node -e "require('fs').writeFileSync(require('path').join(process.env.BUILD_ARTIFACTSTAGINGDIRECTORY,'left.txt'),'left')"
+      - task: PublishBuildArtifacts@1
+        inputs:
+          PathtoPublish: $(Build.ArtifactStagingDirectory)
+          ArtifactName: reused
+  - job: right
+    pool: testpool
+    steps:
+      - checkout: none
+      - script: node -e "require('fs').writeFileSync(require('path').join(process.env.BUILD_ARTIFACTSTAGINGDIRECTORY,'right.txt'),'right')"
+      - task: PublishBuildArtifacts@1
+        inputs:
+          PathtoPublish: $(Build.ArtifactStagingDirectory)
+          ArtifactName: reused
+  - job: consume
+    pool: testpool
+    dependsOn: [left, right]
+    steps:
+      - checkout: none
+      - download: current
+        artifact: reused
+      - script: node -e "const fs=require('fs');const p=require('path').join(process.env.PIPELINE_WORKSPACE,'reused');if(fs.readFileSync(require('path').join(p,'left.txt'),'utf8')!=='left'||fs.readFileSync(require('path').join(p,'right.txt'),'utf8')!=='right')process.exit(1)"
+`;
+    const first = await run(yaml);
+    expect(first.result).toBe('succeeded');
+    const second = await run(yaml, { selection: { kind: 'job', jobId: '__default.consume' } });
+    expect(second.result).toBe('succeeded');
+    expect(second.view.job('__default.left')).toMatchObject({ state: 'succeeded', reused: true, steps: [] });
+    expect(second.view.job('__default.right')).toMatchObject({ state: 'succeeded', reused: true, steps: [] });
+    expect(second.view.job('__default.consume').state).toBe('succeeded');
   });
 
   it('asks before running something whose condition cannot be decided locally (D3)', async () => {

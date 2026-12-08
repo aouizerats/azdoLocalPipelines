@@ -113,7 +113,13 @@ export function parseConfig(text: string, file: string): LocalConfig {
   return config;
 }
 
-export function loadConfig(workspaceRoot: string, readFile?: (file: string) => string | undefined): LocalConfig {
+/**
+ * Load configuration with priority: project .azp-local.yml → VS Code settings → environment variable → empty
+ * @param workspaceRoot The root directory of the workspace
+ * @param readFile Optional function to read files (for testing)
+ * @param vscodeSettings Optional VS Code settings object { azpLocal: { centralConfigPath: string } }
+ */
+export function loadConfig(workspaceRoot: string, readFile?: (file: string) => string | undefined, vscodeSettings?: { azpLocal?: { centralConfigPath?: string } }): LocalConfig {
   const file = path.join(workspaceRoot, CONFIG_FILE);
   let text: string | undefined;
   try {
@@ -121,7 +127,85 @@ export function loadConfig(workspaceRoot: string, readFile?: (file: string) => s
   } catch {
     text = undefined;
   }
-  return text === undefined ? emptyConfig() : parseConfig(text, file);
+
+  // Priority 1: Project .azp-local.yml
+  if (text !== undefined) {
+    return parseConfig(text, file);
+  }
+
+  // Priority 2: VS Code settings
+  const vscodeConfig = loadConfigFromVSCodeSettings(readFile, vscodeSettings);
+  if (vscodeConfig) {
+    return vscodeConfig;
+  }
+
+  // Priority 3: Environment variable
+  const centralConfig = loadCentralConfigFromEnv(readFile);
+  if (centralConfig) {
+    return centralConfig;
+  }
+
+  // Priority 4: Empty config (fallback)
+  return emptyConfig();
+}
+
+/**
+ * Load configuration from VS Code settings.
+ * Looks for azpLocal.centralConfigPath in settings.
+ */
+function loadConfigFromVSCodeSettings(readFile?: (file: string) => string | undefined, settings?: { azpLocal?: { centralConfigPath?: string } }): LocalConfig | undefined {
+  const readFileSafe = readFile ?? defaultReadFile;
+  const centralPath = settings?.azpLocal?.centralConfigPath;
+
+  if (!centralPath) {
+    return undefined;
+  }
+
+  // If path ends with .yml, use it directly; otherwise append config filename
+  const configFile = centralPath.endsWith('.yml') ? centralPath : path.join(centralPath, CONFIG_FILE);
+
+  let text: string | undefined;
+  try {
+    text = readFileSafe(configFile);
+  } catch {
+    text = undefined;
+  }
+
+  return text ? parseConfig(text, configFile) : undefined;
+}
+
+/**
+ * Load configuration from a central location via environment variable.
+ * Supports both a file path (.azp-local.yml) or a directory.
+ * Falls back to AZP_LOCAL_CENTRAL_CONFIG environment variable.
+ */
+function loadCentralConfigFromEnv(readFile?: (file: string) => string | undefined): LocalConfig | undefined {
+  const readFileSafe = readFile ?? defaultReadFile;
+  const centralPath = process.env.AZP_LOCAL_CENTRAL_CONFIG;
+
+  if (!centralPath) {
+    return undefined;
+  }
+
+  // If path ends with .yml, use it directly; otherwise append config filename
+  const configFile = centralPath.endsWith('.yml') ? centralPath : path.join(centralPath, CONFIG_FILE);
+
+  let text: string | undefined;
+  try {
+    text = readFileSafe(configFile);
+  } catch {
+    text = undefined;
+  }
+
+  return text ? parseConfig(text, configFile) : undefined;
+}
+
+function defaultReadFile(file: string): string | undefined {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
 }
 
 /** Looks a task up by `Name@Version`, then by bare name. */

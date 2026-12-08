@@ -10368,7 +10368,7 @@ var require_extract = __commonJS({
 // node_modules/tar-stream/constants.js
 var require_constants = __commonJS({
   "node_modules/tar-stream/constants.js"(exports2, module2) {
-    var constants = {
+    var constants2 = {
       // just for envs without fs
       S_IFMT: 61440,
       S_IFDIR: 16384,
@@ -10378,9 +10378,9 @@ var require_constants = __commonJS({
       S_IFLNK: 40960
     };
     try {
-      module2.exports = require("fs").constants || constants;
+      module2.exports = require("fs").constants || constants2;
     } catch {
-      module2.exports = constants;
+      module2.exports = constants2;
     }
   }
 });
@@ -10390,7 +10390,7 @@ var require_pack = __commonJS({
   "node_modules/tar-stream/pack.js"(exports2, module2) {
     var { Readable: Readable2, Writable, getStreamError } = require_streamx();
     var b4a = require_b4a();
-    var constants = require_constants();
+    var constants2 = require_constants();
     var headers = require_headers();
     var DMODE = 493;
     var FMODE = 420;
@@ -10593,16 +10593,16 @@ var require_pack = __commonJS({
       return new Pack(opts);
     };
     function modeToType(mode) {
-      switch (mode & constants.S_IFMT) {
-        case constants.S_IFBLK:
+      switch (mode & constants2.S_IFMT) {
+        case constants2.S_IFBLK:
           return "block-device";
-        case constants.S_IFCHR:
+        case constants2.S_IFCHR:
           return "character-device";
-        case constants.S_IFDIR:
+        case constants2.S_IFDIR:
           return "directory";
-        case constants.S_IFIFO:
+        case constants2.S_IFIFO:
           return "fifo";
-        case constants.S_IFLNK:
+        case constants2.S_IFLNK:
           return "symlink";
       }
       return "file";
@@ -11235,7 +11235,7 @@ var require_scan = __commonJS({
 var require_parse = __commonJS({
   "node_modules/picomatch/lib/parse.js"(exports2, module2) {
     "use strict";
-    var constants = require_constants2();
+    var constants2 = require_constants2();
     var utils = require_utils();
     var {
       MAX_LENGTH,
@@ -11243,7 +11243,7 @@ var require_parse = __commonJS({
       REGEX_NON_SPECIAL_CHARS,
       REGEX_SPECIAL_CHARS_BACKREF,
       REPLACEMENTS
-    } = constants;
+    } = constants2;
     var expandRange = (args, options) => {
       if (typeof options.expandRange === "function") {
         return options.expandRange(...args, options);
@@ -11452,7 +11452,7 @@ var require_parse = __commonJS({
       if (options.maxExtglobRecursion === false) {
         return { risky: false };
       }
-      const max = typeof options.maxExtglobRecursion === "number" ? options.maxExtglobRecursion : constants.DEFAULT_MAX_EXTGLOB_RECURSION;
+      const max = typeof options.maxExtglobRecursion === "number" ? options.maxExtglobRecursion : constants2.DEFAULT_MAX_EXTGLOB_RECURSION;
       const branches = splitTopLevel(body).map((branch) => branch.trim());
       if (branches.length > 1) {
         if (branches.some((branch) => branch === "") || branches.some((branch) => /^[*?]+$/.test(branch)) || hasRepeatedCharPrefixOverlap(branches)) {
@@ -11498,8 +11498,8 @@ var require_parse = __commonJS({
       const bos = { type: "bos", value: "", output: opts.prepend || "" };
       const tokens = [bos];
       const capture = opts.capture ? "" : "?:";
-      const PLATFORM_CHARS = constants.globChars(opts.windows);
-      const EXTGLOB_CHARS = constants.extglobChars(PLATFORM_CHARS);
+      const PLATFORM_CHARS = constants2.globChars(opts.windows);
+      const EXTGLOB_CHARS = constants2.extglobChars(PLATFORM_CHARS);
       const {
         DOT_LITERAL,
         PLUS_LITERAL,
@@ -12195,7 +12195,7 @@ var require_parse = __commonJS({
         NO_DOTS_SLASH,
         STAR,
         START_ANCHOR
-      } = constants.globChars(opts.windows);
+      } = constants2.globChars(opts.windows);
       const nodot = opts.dot ? NO_DOTS : NO_DOT;
       const slashDot = opts.dot ? NO_DOTS_SLASH : NO_DOT;
       const capture = opts.capture ? "" : "?:";
@@ -12253,11 +12253,11 @@ var require_picomatch = __commonJS({
     var scan = require_scan();
     var parse2 = require_parse();
     var utils = require_utils();
-    var constants = require_constants2();
+    var constants2 = require_constants2();
     var isObject2 = (val) => val && typeof val === "object" && !Array.isArray(val);
-    var picomatch4 = (glob, options, returnState = false) => {
+    var picomatch5 = (glob, options, returnState = false) => {
       if (Array.isArray(glob)) {
-        const fns = glob.map((input) => picomatch4(input, options, returnState));
+        const fns = glob.map((input) => picomatch5(input, options, returnState));
         const arrayMatcher = (str) => {
           for (const isMatch of fns) {
             const state2 = isMatch(str);
@@ -12273,16 +12273,16 @@ var require_picomatch = __commonJS({
       }
       const opts = options || {};
       const posix2 = opts.windows;
-      const regex = isState ? picomatch4.compileRe(glob, options) : picomatch4.makeRe(glob, options, false, true);
+      const regex = isState ? picomatch5.compileRe(glob, options) : picomatch5.makeRe(glob, options, false, true);
       const state = regex.state;
       delete regex.state;
       let isIgnored = () => false;
       if (opts.ignore) {
         const ignoreOpts = { ...options, ignore: null, onMatch: null, onResult: null };
-        isIgnored = picomatch4(opts.ignore, ignoreOpts, returnState);
+        isIgnored = picomatch5(opts.ignore, ignoreOpts, returnState);
       }
       const matcher = (input, returnObject = false) => {
-        const { isMatch, match, output } = picomatch4.test(input, regex, options, { glob, posix: posix2 });
+        const { isMatch, match, output } = picomatch5.test(input, regex, options, { glob, posix: posix2 });
         const result = { glob, state, regex, posix: posix2, input, output, match, isMatch };
         if (typeof opts.onResult === "function") {
           opts.onResult(result);
@@ -12308,7 +12308,7 @@ var require_picomatch = __commonJS({
       }
       return matcher;
     };
-    picomatch4.test = (input, regex, options, { glob, posix: posix2 } = {}) => {
+    picomatch5.test = (input, regex, options, { glob, posix: posix2 } = {}) => {
       if (typeof input !== "string") {
         throw new TypeError("Expected input to be a string");
       }
@@ -12325,24 +12325,24 @@ var require_picomatch = __commonJS({
       }
       if (match === false || opts.capture === true) {
         if (opts.matchBase === true || opts.basename === true) {
-          match = picomatch4.matchBase(input, regex, options, posix2);
+          match = picomatch5.matchBase(input, regex, options, posix2);
         } else {
           match = regex.exec(output);
         }
       }
       return { isMatch: Boolean(match), match, output };
     };
-    picomatch4.matchBase = (input, glob, options, posix2 = options && options.windows) => {
-      const regex = glob instanceof RegExp ? glob : picomatch4.makeRe(glob, options);
+    picomatch5.matchBase = (input, glob, options, posix2 = options && options.windows) => {
+      const regex = glob instanceof RegExp ? glob : picomatch5.makeRe(glob, options);
       return regex.test(utils.basename(input, { windows: posix2 }));
     };
-    picomatch4.isMatch = (str, patterns, options) => picomatch4(patterns, options)(str);
-    picomatch4.parse = (pattern, options) => {
-      if (Array.isArray(pattern)) return pattern.map((p) => picomatch4.parse(p, options));
+    picomatch5.isMatch = (str, patterns, options) => picomatch5(patterns, options)(str);
+    picomatch5.parse = (pattern, options) => {
+      if (Array.isArray(pattern)) return pattern.map((p) => picomatch5.parse(p, options));
       return parse2(pattern, { ...options, fastpaths: false });
     };
-    picomatch4.scan = (input, options) => scan(input, options);
-    picomatch4.compileRe = (state, options, returnOutput = false, returnState = false) => {
+    picomatch5.scan = (input, options) => scan(input, options);
+    picomatch5.compileRe = (state, options, returnOutput = false, returnState = false) => {
       if (returnOutput === true) {
         return state.output;
       }
@@ -12353,13 +12353,13 @@ var require_picomatch = __commonJS({
       if (state && state.negated === true) {
         source = `^(?!${source}).*$`;
       }
-      const regex = picomatch4.toRegex(source, options);
+      const regex = picomatch5.toRegex(source, options);
       if (returnState === true) {
         regex.state = state;
       }
       return regex;
     };
-    picomatch4.makeRe = (input, options = {}, returnOutput = false, returnState = false) => {
+    picomatch5.makeRe = (input, options = {}, returnOutput = false, returnState = false) => {
       if (!input || typeof input !== "string") {
         throw new TypeError("Expected a non-empty string");
       }
@@ -12370,9 +12370,9 @@ var require_picomatch = __commonJS({
       if (!parsed.output) {
         parsed = parse2(input, options);
       }
-      return picomatch4.compileRe(parsed, options, returnOutput, returnState);
+      return picomatch5.compileRe(parsed, options, returnOutput, returnState);
     };
-    picomatch4.toRegex = (source, options) => {
+    picomatch5.toRegex = (source, options) => {
       try {
         const opts = options || {};
         return new RegExp(source, opts.flags || (opts.nocase ? "i" : ""));
@@ -12381,8 +12381,8 @@ var require_picomatch = __commonJS({
         return /$^/;
       }
     };
-    picomatch4.constants = constants;
-    module2.exports = picomatch4;
+    picomatch5.constants = constants2;
+    module2.exports = picomatch5;
   }
 });
 
@@ -12392,14 +12392,14 @@ var require_picomatch2 = __commonJS({
     "use strict";
     var pico = require_picomatch();
     var utils = require_utils();
-    function picomatch4(glob, options, returnState = false) {
+    function picomatch5(glob, options, returnState = false) {
       if (options && (options.windows === null || options.windows === void 0)) {
         options = { ...options, windows: utils.isWindows() };
       }
       return pico(glob, options, returnState);
     }
-    Object.assign(picomatch4, pico);
-    module2.exports = picomatch4;
+    Object.assign(picomatch5, pico);
+    module2.exports = picomatch5;
   }
 });
 
@@ -13790,7 +13790,7 @@ function parseConfig(text2, file) {
   if (isPScalar(socket)) config.dockerSocket = socket.value === true;
   return config;
 }
-function loadConfig(workspaceRoot, readFile) {
+function loadConfig(workspaceRoot, readFile, vscodeSettings) {
   const file = path3.join(workspaceRoot, CONFIG_FILE);
   let text2;
   try {
@@ -13798,7 +13798,55 @@ function loadConfig(workspaceRoot, readFile) {
   } catch {
     text2 = void 0;
   }
-  return text2 === void 0 ? emptyConfig() : parseConfig(text2, file);
+  if (text2 !== void 0) {
+    return parseConfig(text2, file);
+  }
+  const vscodeConfig = loadConfigFromVSCodeSettings(readFile, vscodeSettings);
+  if (vscodeConfig) {
+    return vscodeConfig;
+  }
+  const centralConfig = loadCentralConfigFromEnv(readFile);
+  if (centralConfig) {
+    return centralConfig;
+  }
+  return emptyConfig();
+}
+function loadConfigFromVSCodeSettings(readFile, settings) {
+  const readFileSafe = readFile ?? defaultReadFile;
+  const centralPath = settings?.azpLocal?.centralConfigPath;
+  if (!centralPath) {
+    return void 0;
+  }
+  const configFile = centralPath.endsWith(".yml") ? centralPath : path3.join(centralPath, CONFIG_FILE);
+  let text2;
+  try {
+    text2 = readFileSafe(configFile);
+  } catch {
+    text2 = void 0;
+  }
+  return text2 ? parseConfig(text2, configFile) : void 0;
+}
+function loadCentralConfigFromEnv(readFile) {
+  const readFileSafe = readFile ?? defaultReadFile;
+  const centralPath = process.env.AZP_LOCAL_CENTRAL_CONFIG;
+  if (!centralPath) {
+    return void 0;
+  }
+  const configFile = centralPath.endsWith(".yml") ? centralPath : path3.join(centralPath, CONFIG_FILE);
+  let text2;
+  try {
+    text2 = readFileSafe(configFile);
+  } catch {
+    text2 = void 0;
+  }
+  return text2 ? parseConfig(text2, configFile) : void 0;
+}
+function defaultReadFile(file) {
+  try {
+    return fs2.readFileSync(file, "utf8");
+  } catch {
+    return void 0;
+  }
 }
 function taskOverride(config, name, version) {
   const wanted = [`${name}@${version}`.toLowerCase(), name.toLowerCase()];
@@ -13817,6 +13865,7 @@ var BUILT_IN_TASKS = /* @__PURE__ */ new Set([
   "usenode",
   "nodetool",
   "cache",
+  "copyfiles",
   "publishpipelineartifact",
   "downloadpipelineartifact",
   "publishbuildartifacts",
@@ -14041,7 +14090,7 @@ function findCycle(edges) {
 // packages/core/src/model.ts
 var STEP_KEYS2 = ["script", "bash", "pwsh", "powershell", "checkout", "download", "publish", "task", "template", "downloadBuild", "getPackage", "reviewApp"];
 var LIFECYCLE_HOOKS = ["preDeploy", "deploy", "routeTraffic", "postRouteTraffic"];
-function defaultReadFile(file) {
+function defaultReadFile2(file) {
   try {
     return fs3.readFileSync(file, "utf8");
   } catch {
@@ -14487,7 +14536,7 @@ function loadPipeline(file, opts) {
   const base = staticVariables(opts.workspaceRoot, absolute, { ...config.variables, ...opts.variables ?? {} });
   const expand = expandPipeline(absolute, {
     workspaceRoot: opts.workspaceRoot,
-    readFile: opts.readFile ?? defaultReadFile,
+    readFile: opts.readFile ?? defaultReadFile2,
     repositories: config.repositories,
     parameters: { ...config.parameters, ...opts.parameters ?? {} },
     variables: base
@@ -16614,6 +16663,22 @@ var path12 = __toESM(require("node:path"), 1);
 var import_picomatch = __toESM(require_picomatch2(), 1);
 var megabytes = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 var RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+var artifactLocks = /* @__PURE__ */ new Map();
+async function withArtifactLock(key, action) {
+  const previous = artifactLocks.get(key) ?? Promise.resolve();
+  let release2;
+  const current = new Promise((resolve10) => {
+    release2 = resolve10;
+  });
+  artifactLocks.set(key, current);
+  await previous;
+  try {
+    return await action();
+  } finally {
+    release2();
+    if (artifactLocks.get(key) === current) artifactLocks.delete(key);
+  }
+}
 function artifactNameProblem(name) {
   if (!name.trim()) return "An artifact name must not be empty.";
   if (name.length > 255) return "An artifact name must be at most 255 characters.";
@@ -16671,22 +16736,83 @@ async function checkout(ctx, repository) {
   ctx.log(`Checked out to ${dest}`);
   return { result: "succeeded" };
 }
-async function publish(ctx, sourcePath, artifactName) {
+async function publish(ctx, sourcePath, artifactName, kind = "pipeline") {
   const { backend, io } = ctx;
   const name = artifactName || ctx.job.name;
   const src = ctx.resolve(sourcePath || backend.paths.artifacts);
-  const dest = artifactPath(path12.join(io.runDir, "artifacts"), name);
-  if (!dest) return { result: "failed", message: artifactNameProblem(name) ?? `Artifact name '${name}' is not allowed.` };
-  if (fs8.existsSync(dest)) {
-    return { result: "failed", message: `Artifact '${name}' already exists in this run. Artifact names must be unique.` };
-  }
-  const copied = await backend.copyOut(src, dest);
-  if (!copied) return { result: "failed", message: `Path does not exist: ${src}` };
-  if (copied.skippedLinks > 0) ctx.warn(`${copied.skippedLinks} symbolic link(s) in ${src} were not copied into the artifact.`);
-  ctx.log(`Published artifact '${name}': ${copied.files} file(s) from ${src}`);
-  ctx.log(`Stored at ${dest}`);
-  ctx.emit({ type: "artifact", jobId: ctx.job.id, name, path: dest, files: copied.files });
-  return { result: "succeeded" };
+  const artifactsDir = path12.join(io.runDir, "artifacts");
+  const dest = artifactPath(artifactsDir, name);
+  const typeFile = artifactPath(path12.join(io.runDir, "artifact-types"), name);
+  if (!dest || !typeFile) return { result: "failed", message: artifactNameProblem(name) ?? `Artifact name '${name}' is not allowed.` };
+  const lockKey = process.platform === "win32" ? dest.toLowerCase() : dest;
+  return withArtifactLock(lockKey, async () => {
+    const storedKind = fs8.existsSync(typeFile) ? fs8.readFileSync(typeFile, "utf8") : void 0;
+    if (kind === "pipeline" && fs8.existsSync(dest)) {
+      return { result: "failed", message: `Artifact '${name}' already exists in this run. Artifact names must be unique.` };
+    }
+    if (kind === "build" && (storedKind === "pipeline" || fs8.existsSync(dest) && storedKind !== "build")) {
+      return { result: "failed", message: `Build artifact '${name}' cannot be merged with a pipeline artifact.` };
+    }
+    if (kind === "pipeline") {
+      const copied = await backend.copyOut(src, dest);
+      if (!copied) return { result: "failed", message: `Path does not exist: ${src}` };
+      fs8.mkdirSync(path12.dirname(typeFile), { recursive: true });
+      fs8.writeFileSync(typeFile, "pipeline");
+      if (copied.skippedLinks > 0) ctx.warn(`${copied.skippedLinks} symbolic link(s) in ${src} were not copied into the artifact.`);
+      ctx.log(`Published artifact '${name}': ${copied.files} file(s) from ${src}`);
+      ctx.log(`Stored at ${dest}`);
+      ctx.emit({ type: "artifact", jobId: ctx.job.id, name, path: dest, files: copied.files });
+      return { result: "succeeded" };
+    }
+    fs8.mkdirSync(artifactsDir, { recursive: true });
+    const staged = fs8.mkdtempSync(path12.join(artifactsDir, `.${name}-`));
+    try {
+      const copied = await backend.copyOut(src, staged);
+      if (!copied) return { result: "failed", message: `Path does not exist: ${src}` };
+      if (copied.skippedLinks > 0) ctx.warn(`${copied.skippedLinks} symbolic link(s) in ${src} were not copied into the artifact.`);
+      if (!fs8.existsSync(dest)) {
+        fs8.renameSync(staged, dest);
+      } else {
+        if (!fs8.statSync(dest).isDirectory()) {
+          return { result: "failed", message: `Artifact '${name}' cannot be merged because its destination is not a directory.` };
+        }
+        const existing = listDirectory(dest);
+        const incoming = listDirectory(staged);
+        const normalize2 = (relativePath) => process.platform === "win32" ? relativePath.toLowerCase() : relativePath;
+        const collision = incoming.find((file) => {
+          const incomingPath = normalize2(file.rel);
+          const target = path12.join(dest, ...file.rel.split("/"));
+          return fs8.existsSync(target) || existing.some((existingFile) => {
+            const existingPath = normalize2(existingFile.rel);
+            return incomingPath === existingPath || incomingPath.startsWith(`${existingPath}/`) || existingPath.startsWith(`${incomingPath}/`);
+          });
+        });
+        if (collision) {
+          return { result: "failed", message: `Artifact '${name}' cannot be merged: file collision at '${collision.rel}'.` };
+        }
+        const created = [];
+        try {
+          for (const file of incoming) {
+            const target = path12.join(dest, ...file.rel.split("/"));
+            fs8.mkdirSync(path12.dirname(target), { recursive: true });
+            fs8.copyFileSync(file.abs, target, fs8.constants.COPYFILE_EXCL);
+            created.push(target);
+          }
+        } catch (error) {
+          for (const file of created) fs8.rmSync(file, { force: true });
+          throw error;
+        }
+      }
+      fs8.mkdirSync(path12.dirname(typeFile), { recursive: true });
+      fs8.writeFileSync(typeFile, "build");
+      ctx.log(`Published build artifact '${name}': ${copied.files} file(s) from ${src}`);
+      ctx.log(`Stored at ${dest}`);
+      ctx.emit({ type: "artifact", jobId: ctx.job.id, name, path: dest, files: copied.files });
+      return { result: "succeeded" };
+    } finally {
+      if (fs8.existsSync(staged)) fs8.rmSync(staged, { recursive: true, force: true });
+    }
+  });
 }
 async function download(ctx, opts) {
   const { backend } = ctx;
@@ -16971,6 +17097,82 @@ async function runReplacementScript(ctx, script, taskName) {
   return { ...outcome, gap: `${taskName} was replaced by ${script}` };
 }
 
+// packages/engine-local/src/steps/copy.ts
+var import_picomatch3 = __toESM(require_picomatch2(), 1);
+var COPY_SCRIPT = String.raw`
+const fs = require('fs');
+const path = require('path');
+const options = JSON.parse(process.env.AZP_COPY_OPTIONS);
+const patterns = options.patterns.map(({ source, flags, exclude }) => ({ regex: new RegExp(source, flags), exclude }));
+const files = [];
+function walk(dir, relative, ancestors) {
+  const real = fs.realpathSync(dir);
+  if (ancestors.has(real)) throw new Error('Directory symlink cycle: ' + dir);
+  const next = new Set(ancestors).add(real);
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name);
+    const rel = relative ? relative + '/' + entry.name : entry.name;
+    const stat = fs.statSync(file);
+    if (stat.isDirectory()) walk(file, rel, next);
+    else if (stat.isFile()) {
+      let selected = false;
+      for (const pattern of patterns) {
+        if (pattern.regex.test(rel)) selected = !pattern.exclude;
+      }
+      if (selected) files.push({ file, rel, stat });
+    }
+  }
+}
+walk(options.source, '', new Set());
+console.log('Found ' + files.length + ' matching file(s)');
+for (const item of files) {
+  const target = path.join(options.target, options.flatten ? path.basename(item.rel) : item.rel);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  try {
+    fs.copyFileSync(item.file, target, options.overwrite ? 0 : fs.constants.COPYFILE_EXCL);
+  } catch (error) {
+    if (!options.overwrite && error.code === 'EEXIST') {
+      console.log('Skipping existing file: ' + target);
+      continue;
+    }
+    throw error;
+  }
+  if (options.preserveTimestamp) fs.utimesSync(target, item.stat.atime, item.stat.mtime);
+  console.log('Copied ' + item.rel + ' to ' + target);
+}
+`;
+async function copyFiles(ctx) {
+  const target = ctx.input("TargetFolder");
+  if (!target) return { result: "failed", message: "CopyFiles@2 requires TargetFolder." };
+  if (ctx.boolInput("CleanTargetFolder", false) || ctx.boolInput("ignoreMakeDirErrors", false) || Number(ctx.input("retryCount") ?? "0") !== 0) {
+    return { result: "unsupported", message: "CopyFiles@2 does not yet support CleanTargetFolder, ignoreMakeDirErrors or retries." };
+  }
+  const source = ctx.resolve(ctx.input("SourceFolder") || ctx.backend.paths.sources);
+  if (!await ctx.backend.isDirectory(source)) return { result: "failed", message: `CopyFiles@2 source folder does not exist: ${source}` };
+  const contents = ctx.input("Contents") || "**";
+  const lines = contents.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
+  const patterns = [];
+  for (const line of lines) {
+    const exclude = line.startsWith("!");
+    const pattern = (exclude ? line.slice(1) : line).replace(/\\/g, "/");
+    if (!pattern || pattern.startsWith("/") || /^[A-Za-z]:/.test(pattern) || pattern.split("/").includes("..")) {
+      return { result: "unsupported", message: `CopyFiles@2 requires relative patterns without '..': ${line}` };
+    }
+    const regex = import_picomatch3.default.makeRe(pattern, { dot: true, nocase: ctx.backend.os === "Windows_NT" });
+    patterns.push({ source: regex.source, flags: regex.flags, exclude });
+  }
+  const options = {
+    source,
+    target: ctx.resolve(target),
+    patterns,
+    flatten: ctx.boolInput("flattenFolders", false),
+    overwrite: ctx.boolInput("OverWrite", false),
+    preserveTimestamp: ctx.boolInput("preserveTimestamp", false)
+  };
+  const result = await ctx.exec(["node", "-e", COPY_SCRIPT], { env: { AZP_COPY_OPTIONS: JSON.stringify(options) } });
+  return result.code === 0 ? { result: "succeeded" } : { result: "failed", message: `CopyFiles@2 failed with exit code ${result.code}.` };
+}
+
 // packages/engine-local/src/steps/node.ts
 var fs11 = __toESM(require("node:fs"), 1);
 var https = __toESM(require("node:https"), 1);
@@ -17134,7 +17336,7 @@ async function useNode(ctx) {
 // packages/engine-local/src/steps/publish.ts
 var fs12 = __toESM(require("node:fs"), 1);
 var path16 = __toESM(require("node:path"), 1);
-var import_picomatch3 = __toESM(require_picomatch2(), 1);
+var import_picomatch4 = __toESM(require_picomatch2(), 1);
 
 // node_modules/fast-xml-parser/src/util.js
 var nameStartChar = ":A-Za-z_\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD";
@@ -21408,7 +21610,7 @@ async function findFiles(ctx, folder, patterns) {
   }
   if (globs.length > 0) {
     const relative7 = globs.map((g) => ctx.backend.p.isAbsolute(g) ? ctx.backend.p.relative(folder, g).replace(/\\/g, "/") : g);
-    const matches = (0, import_picomatch3.default)(relative7, { dot: true, ignore: exclude });
+    const matches = (0, import_picomatch4.default)(relative7, { dot: true, ignore: exclude });
     for (const file of await ctx.backend.listFiles(folder)) if (matches(file)) found.push(ctx.backend.p.join(folder, file));
   }
   return [...new Set(found)];
@@ -22126,10 +22328,12 @@ var JobRunner = class {
         return useNode(ctx);
       case "cache":
         return cache2(ctx);
+      case "copyfiles":
+        return copyFiles(ctx);
       case "publishpipelineartifact":
-        return publish(ctx, ctx.input("targetPath", "path") ?? p.workspace, ctx.input("artifact", "artifactName") ?? "");
+        return publish(ctx, ctx.input("targetPath", "path") ?? p.workspace, ctx.input("artifact", "artifactName") ?? "", "pipeline");
       case "publishbuildartifacts":
-        return publish(ctx, ctx.input("PathtoPublish") ?? p.artifacts, ctx.input("ArtifactName") ?? "drop");
+        return publish(ctx, ctx.input("PathtoPublish") ?? p.artifacts, ctx.input("ArtifactName") ?? "drop", "build");
       case "downloadpipelineartifact":
         return download(ctx, {
           source: (ctx.input("buildType", "source") ?? "current").toLowerCase() === "specific" ? "another pipeline" : "current",

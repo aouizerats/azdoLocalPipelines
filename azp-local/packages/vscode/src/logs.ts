@@ -3,18 +3,19 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { samePath } from './model';
 import type { RunController } from './runs';
 
 export const LOG_SCHEME = 'azp-log';
 
-export function logUri(runId: string, jobId: string, stepId: string, title: string): vscode.Uri {
+export function logUri(folder: string, runId: string, jobId: string, stepId: string, title: string): vscode.Uri {
   const name = title.replace(/[\\/:*?"<>|#%]/g, '-').slice(0, 80) || stepId;
-  return vscode.Uri.from({ scheme: LOG_SCHEME, path: `/${runId}/${name}.log`, query: new URLSearchParams({ run: runId, job: jobId, step: stepId }).toString() });
+  return vscode.Uri.from({ scheme: LOG_SCHEME, path: `/${runId}/${name}.log`, query: new URLSearchParams({ folder, run: runId, job: jobId, step: stepId }).toString() });
 }
 
-function parse(uri: vscode.Uri): { run: string; job: string; step: string } {
+function parse(uri: vscode.Uri): { folder: string | undefined; run: string; job: string; step: string } {
   const query = new URLSearchParams(uri.query);
-  return { run: query.get('run') ?? '', job: query.get('job') ?? '', step: query.get('step') ?? '' };
+  return { folder: query.get('folder') ?? undefined, run: query.get('run') ?? '', job: query.get('job') ?? '', step: query.get('step') ?? '' };
 }
 
 export class LogProvider implements vscode.TextDocumentContentProvider, vscode.FoldingRangeProvider, vscode.DocumentLinkProvider {
@@ -23,11 +24,11 @@ export class LogProvider implements vscode.TextDocumentContentProvider, vscode.F
   private readonly pending = new Map<string, NodeJS.Timeout>();
 
   constructor(private readonly runs: RunController) {
-    runs.onDidLog(({ runId, jobId, stepId }) => {
+    runs.onDidLog(({ folder, runId, jobId, stepId }) => {
       for (const doc of vscode.workspace.textDocuments) {
         if (doc.uri.scheme !== LOG_SCHEME) continue;
         const target = parse(doc.uri);
-        if (target.run !== runId || target.job !== jobId || target.step !== stepId) continue;
+        if ((target.folder && !samePath(target.folder, folder)) || target.run !== runId || target.job !== jobId || target.step !== stepId) continue;
         const key = doc.uri.toString();
         if (this.pending.has(key)) continue;
         // Output can arrive line by line; refresh an open log a few times a second at most.
@@ -43,8 +44,8 @@ export class LogProvider implements vscode.TextDocumentContentProvider, vscode.F
   }
 
   provideTextDocumentContent(uri: vscode.Uri): string {
-    const { run, job, step } = parse(uri);
-    return this.runs.logText(job, step, run) || 'No output was recorded for this step.\n';
+    const { folder, run, job, step } = parse(uri);
+    return this.runs.logText(job, step, run, folder) || 'No output was recorded for this step.\n';
   }
 
   provideFoldingRanges(document: vscode.TextDocument): vscode.FoldingRange[] {
@@ -59,7 +60,7 @@ export class LogProvider implements vscode.TextDocumentContentProvider, vscode.F
   }
 
   provideDocumentLinks(document: vscode.TextDocument): vscode.DocumentLink[] {
-    const root = this.runs.shown?.folder.root;
+    const root = parse(document.uri).folder ?? this.runs.shown?.folder.root;
     if (!root) return [];
     const links: vscode.DocumentLink[] = [];
     const pattern = /((?:[A-Za-z]:)?[\w@.\\/-]+\.[A-Za-z]\w{0,5})(?::(\d+))(?::(\d+))?/g;
@@ -91,8 +92,8 @@ export class LogProvider implements vscode.TextDocumentContentProvider, vscode.F
     return links;
   }
 
-  async show(runId: string, jobId: string, stepId: string, title: string, follow: boolean): Promise<void> {
-    const uri = logUri(runId, jobId, stepId, title);
+  async show(folder: string, runId: string, jobId: string, stepId: string, title: string, follow: boolean): Promise<void> {
+    const uri = logUri(folder, runId, jobId, stepId, title);
     let document = await vscode.workspace.openTextDocument(uri);
     if (document.languageId !== 'azp-log') document = await vscode.languages.setTextDocumentLanguage(document, 'azp-log');
     this.changed.fire(uri);

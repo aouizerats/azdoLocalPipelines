@@ -50,7 +50,7 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     const job = findJob(shown.pipeline, jobId);
     const stepName = findStep(shown.pipeline, jobId, stepId)?.displayName ?? shown.view.jobs.get(jobId)?.steps.find((s) => s.id === stepId)?.displayName ?? stepId;
     const live = shown.live && shown.view.jobs.get(jobId)?.steps.find((s) => s.id === stepId)?.state === 'running';
-    await logs.show(shown.runId, jobId, stepId, `${job?.displayName ?? jobId} - ${stepName}`, live);
+    await logs.show(shown.folder.root, shown.runId, jobId, stepId, `${job?.displayName ?? jobId} - ${stepName}`, live);
   };
 
   const openShell = (jobId: string) => {
@@ -264,8 +264,11 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     if (entry) panels.show(entry);
   });
   register('azpLocal.deleteRun', (node: RunNode) => {
+    if (runs.active?.runId === node.meta.runId && samePath(runs.active.folder.root, node.folder.root)) {
+      return void vscode.window.showInformationMessage('The active run cannot be deleted until it has finished.');
+    }
     node.folder.store.deleteRun(node.meta.runId);
-    runs.forget(node.meta.runId);
+    runs.forget(node.meta.runId, node.folder);
     historyTree.refresh();
   });
   register('azpLocal.clearRuns', async () => {
@@ -275,7 +278,7 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     const choice = await vscode.window.showWarningMessage(`Delete ${count} local run(s), with their logs and artifacts? Later runs will have no earlier results to reuse.`, { modal: true }, 'Delete');
     if (choice !== 'Delete') return;
     for (const folder of model.folders) for (const meta of folder.store.listRuns()) folder.store.deleteRun(meta.runId);
-    if (runs.shown) runs.forget(runs.shown.runId);
+    if (runs.shown) runs.forget(runs.shown.runId, runs.shown.folder);
     historyTree.refresh();
   });
 

@@ -23146,22 +23146,22 @@ var fs16 = __toESM(require("node:fs"));
 var path22 = __toESM(require("node:path"));
 var vscode4 = __toESM(require("vscode"));
 var LOG_SCHEME = "azp-log";
-function logUri(runId, jobId, stepId, title) {
+function logUri(folder, runId, jobId, stepId, title) {
   const name = title.replace(/[\\/:*?"<>|#%]/g, "-").slice(0, 80) || stepId;
-  return vscode4.Uri.from({ scheme: LOG_SCHEME, path: `/${runId}/${name}.log`, query: new URLSearchParams({ run: runId, job: jobId, step: stepId }).toString() });
+  return vscode4.Uri.from({ scheme: LOG_SCHEME, path: `/${runId}/${name}.log`, query: new URLSearchParams({ folder, run: runId, job: jobId, step: stepId }).toString() });
 }
 function parse2(uri) {
   const query = new URLSearchParams(uri.query);
-  return { run: query.get("run") ?? "", job: query.get("job") ?? "", step: query.get("step") ?? "" };
+  return { folder: query.get("folder") ?? void 0, run: query.get("run") ?? "", job: query.get("job") ?? "", step: query.get("step") ?? "" };
 }
 var LogProvider = class {
   constructor(runs) {
     this.runs = runs;
-    runs.onDidLog(({ runId, jobId, stepId }) => {
+    runs.onDidLog(({ folder, runId, jobId, stepId }) => {
       for (const doc of vscode4.workspace.textDocuments) {
         if (doc.uri.scheme !== LOG_SCHEME) continue;
         const target = parse2(doc.uri);
-        if (target.run !== runId || target.job !== jobId || target.step !== stepId) continue;
+        if (target.folder && !samePath(target.folder, folder) || target.run !== runId || target.job !== jobId || target.step !== stepId) continue;
         const key = doc.uri.toString();
         if (this.pending.has(key)) continue;
         this.pending.set(
@@ -23179,8 +23179,8 @@ var LogProvider = class {
   onDidChange = this.changed.event;
   pending = /* @__PURE__ */ new Map();
   provideTextDocumentContent(uri) {
-    const { run, job, step } = parse2(uri);
-    return this.runs.logText(job, step, run) || "No output was recorded for this step.\n";
+    const { folder, run, job, step } = parse2(uri);
+    return this.runs.logText(job, step, run, folder) || "No output was recorded for this step.\n";
   }
   provideFoldingRanges(document) {
     const ranges = [];
@@ -23193,7 +23193,7 @@ var LogProvider = class {
     return ranges;
   }
   provideDocumentLinks(document) {
-    const root = this.runs.shown?.folder.root;
+    const root = parse2(document.uri).folder ?? this.runs.shown?.folder.root;
     if (!root) return [];
     const links = [];
     const pattern = /((?:[A-Za-z]:)?[\w@.\\/-]+\.[A-Za-z]\w{0,5})(?::(\d+))(?::(\d+))?/g;
@@ -23223,8 +23223,8 @@ var LogProvider = class {
     }
     return links;
   }
-  async show(runId, jobId, stepId, title, follow) {
-    const uri = logUri(runId, jobId, stepId, title);
+  async show(folder, runId, jobId, stepId, title, follow) {
+    const uri = logUri(folder, runId, jobId, stepId, title);
     let document = await vscode4.workspace.openTextDocument(uri);
     if (document.languageId !== "azp-log") document = await vscode4.languages.setTextDocumentLanguage(document, "azp-log");
     this.changed.fire(uri);
@@ -23257,6 +23257,7 @@ var RunController = class {
   context;
   model;
   shown;
+  active;
   changed = new vscode5.EventEmitter();
   onDidChange = this.changed.event;
   logged = new vscode5.EventEmitter();
@@ -23268,7 +23269,7 @@ var RunController = class {
   timer;
   dispose() {
     if (this.timer) clearTimeout(this.timer);
-    void this.shown?.session?.cancel();
+    void this.active?.session?.cancel();
     this.status.dispose();
     this.tests.dispose();
     this.changed.dispose();
@@ -23276,7 +23277,7 @@ var RunController = class {
     this.finished.dispose();
   }
   get running() {
-    return !!this.shown?.live;
+    return !!this.active?.live;
   }
   /** The run to draw for a pipeline file, when there is one. */
   for(file) {
@@ -23413,6 +23414,7 @@ var RunController = class {
     });
     shown2.runId = session.runId;
     shown2.session = session;
+    this.active = shown2;
     this.shown = shown2;
     void vscode5.commands.executeCommand("setContext", "azpLocal.running", true);
     this.status.text = `$(sync~spin) Pipeline ${shown2.selection}`;
@@ -23421,6 +23423,7 @@ var RunController = class {
     this.changed.fire();
     const outcome = await session.done;
     shown2.live = false;
+    this.active = void 0;
     void vscode5.commands.executeCommand("setContext", "azpLocal.running", false);
     this.status.hide();
     this.changed.fire();
@@ -23435,7 +23438,7 @@ var RunController = class {
       const lines = shown2.logs.get(key) ?? [];
       lines.push(formatLogLine(event.at, event.line));
       shown2.logs.set(key, lines);
-      this.logged.fire({ runId: shown2.runId, jobId: event.jobId, stepId: event.stepId });
+      this.logged.fire({ folder: shown2.folder.root, runId: shown2.runId, jobId: event.jobId, stepId: event.stepId });
       return;
     }
     if (event.type === "tests") this.reportTests(shown2, event.summary);
@@ -23452,19 +23455,24 @@ var RunController = class {
     else if (outcome.result === "succeededWithGaps") {
       choice = await vscode5.window.showWarningMessage(`${text2} ${outcome.gaps.length} step(s) or job(s) did not run as they would on Azure DevOps.`, ...actions);
     } else choice = await vscode5.window.showInformationMessage(text2, ...actions);
-    if (choice === "Show graph") void vscode5.commands.executeCommand("azpLocal.showGraph", shown2.pipeline.file);
-    if (choice === "Open failed step" && failed) void vscode5.commands.executeCommand("azpLocal.openLog", { jobId: failed.job.id, stepId: failed.step.id });
+    if (choice === "Show graph" || choice === "Open failed step" && failed) {
+      this.shown = shown2;
+      this.changed.fire();
+      if (choice === "Show graph") void vscode5.commands.executeCommand("azpLocal.showGraph", shown2.pipeline.file);
+      else if (failed) void vscode5.commands.executeCommand("azpLocal.openLog", { jobId: failed.job.id, stepId: failed.step.id });
+    }
   }
   async cancel() {
-    if (!this.shown?.session || !this.shown.live) return;
+    if (!this.active?.session || !this.active.live) return;
     this.status.text = "$(debug-stop) Canceling pipeline run";
-    await this.shown.session.cancel();
+    await this.active.session.cancel();
   }
   /** Shows a past run: its graph state and logs are restored from the run store. */
   open(folder, meta) {
-    if (this.running) {
-      void vscode5.window.showInformationMessage("A run is in progress; open past runs when it has finished.");
-      return void 0;
+    if (this.active?.runId === meta.runId && samePath(this.active.folder.root, folder.root)) {
+      this.shown = this.active;
+      this.changed.fire();
+      return this.shown;
     }
     const pipeline3 = folder.store.readPipeline(meta.runId);
     if (!pipeline3) {
@@ -23477,21 +23485,22 @@ var RunController = class {
     this.changed.fire();
     return this.shown;
   }
-  forget(runId) {
-    if (this.shown?.runId === runId && !this.shown.live) {
+  forget(runId, folder) {
+    if (this.shown?.runId === runId && samePath(this.shown.folder.root, folder.root) && !this.shown.live) {
       this.shown = void 0;
       this.changed.fire();
     }
   }
-  logText(jobId, stepId, runId = this.shown?.runId) {
-    const shown2 = this.shown;
-    if (shown2 && shown2.runId === runId) {
-      const live = shown2.logs.get(logKey(jobId, stepId));
+  logText(jobId, stepId, runId = this.shown?.runId, folderRoot = this.shown?.folder.root) {
+    const run = [this.active, this.shown].find((item) => item && item.runId === runId && (!folderRoot || samePath(item.folder.root, folderRoot)));
+    if (run) {
+      const live = run.logs.get(logKey(jobId, stepId));
       if (live) return `${live.join("\n")}
 `;
-      return shown2.folder.store.readStepLog(shown2.runId, jobId, stepId);
+      return run.folder.store.readStepLog(run.runId, jobId, stepId);
     }
     for (const folder of this.model.folders) {
+      if (folderRoot && !samePath(folder.root, folderRoot)) continue;
       const text2 = runId ? folder.store.readStepLog(runId, jobId, stepId) : "";
       if (text2) return text2;
     }
@@ -23710,7 +23719,7 @@ var HistoryTree = class {
     const item = new vscode6.TreeItem(`${meta.runId} \xB7 ${selection}`, vscode6.TreeItemCollapsibleState.None);
     item.id = `${folder.root}:${meta.runId}`;
     item.contextValue = "run";
-    const live = this.runs.shown?.runId === meta.runId && this.runs.shown.live && samePath(this.runs.shown.folder.root, folder.root);
+    const live = this.runs.active?.runId === meta.runId && this.runs.active.live && samePath(this.runs.active.folder.root, folder.root);
     item.iconPath = stateIcon(live ? "running" : meta.result ?? "canceled");
     const took = meta.finishedAt ? formatDuration(meta.finishedAt - meta.startedAt) : live ? "running" : "interrupted";
     item.description = `${folder.name} \xB7 ${path24.relative(folder.root, meta.pipelineFile)} \xB7 ${took} \xB7 ${new Date(meta.startedAt).toLocaleString()}`;
@@ -23753,7 +23762,7 @@ function activate(context) {
     const job = findJob(shown2.pipeline, jobId);
     const stepName = findStep(shown2.pipeline, jobId, stepId)?.displayName ?? shown2.view.jobs.get(jobId)?.steps.find((s) => s.id === stepId)?.displayName ?? stepId;
     const live = shown2.live && shown2.view.jobs.get(jobId)?.steps.find((s) => s.id === stepId)?.state === "running";
-    await logs.show(shown2.runId, jobId, stepId, `${job?.displayName ?? jobId} - ${stepName}`, live);
+    await logs.show(shown2.folder.root, shown2.runId, jobId, stepId, `${job?.displayName ?? jobId} - ${stepName}`, live);
   };
   const openShell = (jobId) => {
     const command = runs.shown?.view.jobs.get(jobId)?.container;
@@ -23955,8 +23964,11 @@ function activate(context) {
     if (entry) panels.show(entry);
   });
   register("azpLocal.deleteRun", (node) => {
+    if (runs.active?.runId === node.meta.runId && samePath(runs.active.folder.root, node.folder.root)) {
+      return void vscode7.window.showInformationMessage("The active run cannot be deleted until it has finished.");
+    }
     node.folder.store.deleteRun(node.meta.runId);
-    runs.forget(node.meta.runId);
+    runs.forget(node.meta.runId, node.folder);
     historyTree.refresh();
   });
   register("azpLocal.clearRuns", async () => {
@@ -23966,7 +23978,7 @@ function activate(context) {
     const choice = await vscode7.window.showWarningMessage(`Delete ${count} local run(s), with their logs and artifacts? Later runs will have no earlier results to reuse.`, { modal: true }, "Delete");
     if (choice !== "Delete") return;
     for (const folder of model.folders) for (const meta of folder.store.listRuns()) folder.store.deleteRun(meta.runId);
-    if (runs.shown) runs.forget(runs.shown.runId);
+    if (runs.shown) runs.forget(runs.shown.runId, runs.shown.folder);
     historyTree.refresh();
   });
   const taskFor = (definition, scope, name) => new vscode7.Task(

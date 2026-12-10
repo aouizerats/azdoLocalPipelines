@@ -41,9 +41,10 @@ export const formatLogLine = (at: number, line: string) => `${new Date(at).toISO
 
 export class RunController implements vscode.Disposable {
   shown?: ShownRun;
+  active?: ShownRun;
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
-  private readonly logged = new vscode.EventEmitter<{ runId: string; jobId: string; stepId: string }>();
+  private readonly logged = new vscode.EventEmitter<{ folder: string; runId: string; jobId: string; stepId: string }>();
   readonly onDidLog = this.logged.event;
   private readonly finished = new vscode.EventEmitter<ShownRun>();
   readonly onDidFinish = this.finished.event;
@@ -62,7 +63,7 @@ export class RunController implements vscode.Disposable {
 
   dispose(): void {
     if (this.timer) clearTimeout(this.timer);
-    void this.shown?.session?.cancel();
+    void this.active?.session?.cancel();
     this.status.dispose();
     this.tests.dispose();
     this.changed.dispose();
@@ -71,7 +72,7 @@ export class RunController implements vscode.Disposable {
   }
 
   get running(): boolean {
-    return !!this.shown?.live;
+    return !!this.active?.live;
   }
 
   /** The run to draw for a pipeline file, when there is one. */
@@ -222,6 +223,7 @@ export class RunController implements vscode.Disposable {
     });
     shown.runId = session.runId;
     shown.session = session;
+    this.active = shown;
     this.shown = shown;
     void vscode.commands.executeCommand('setContext', 'azpLocal.running', true);
     this.status.text = `$(sync~spin) Pipeline ${shown.selection}`;
@@ -231,6 +233,7 @@ export class RunController implements vscode.Disposable {
 
     const outcome = await session.done;
     shown.live = false;
+    this.active = undefined;
     void vscode.commands.executeCommand('setContext', 'azpLocal.running', false);
     this.status.hide();
     this.changed.fire();
@@ -246,7 +249,7 @@ export class RunController implements vscode.Disposable {
       const lines = shown.logs.get(key) ?? [];
       lines.push(formatLogLine(event.at, event.line));
       shown.logs.set(key, lines);
-      this.logged.fire({ runId: shown.runId, jobId: event.jobId, stepId: event.stepId });
+      this.logged.fire({ folder: shown.folder.root, runId: shown.runId, jobId: event.jobId, stepId: event.stepId });
       return;
     }
     if (event.type === 'tests') this.reportTests(shown, event.summary);
@@ -264,21 +267,26 @@ export class RunController implements vscode.Disposable {
     else if (outcome.result === 'succeededWithGaps') {
       choice = await vscode.window.showWarningMessage(`${text} ${outcome.gaps.length} step(s) or job(s) did not run as they would on Azure DevOps.`, ...actions);
     } else choice = await vscode.window.showInformationMessage(text, ...actions);
-    if (choice === 'Show graph') void vscode.commands.executeCommand('azpLocal.showGraph', shown.pipeline.file);
-    if (choice === 'Open failed step' && failed) void vscode.commands.executeCommand('azpLocal.openLog', { jobId: failed.job.id, stepId: failed.step.id });
+    if (choice === 'Show graph' || (choice === 'Open failed step' && failed)) {
+      this.shown = shown;
+      this.changed.fire();
+      if (choice === 'Show graph') void vscode.commands.executeCommand('azpLocal.showGraph', shown.pipeline.file);
+      else if (failed) void vscode.commands.executeCommand('azpLocal.openLog', { jobId: failed.job.id, stepId: failed.step.id });
+    }
   }
 
   async cancel(): Promise<void> {
-    if (!this.shown?.session || !this.shown.live) return;
+    if (!this.active?.session || !this.active.live) return;
     this.status.text = '$(debug-stop) Canceling pipeline run';
-    await this.shown.session.cancel();
+    await this.active.session.cancel();
   }
 
   /** Shows a past run: its graph state and logs are restored from the run store. */
   open(folder: FolderState, meta: RunMeta): ShownRun | undefined {
-    if (this.running) {
-      void vscode.window.showInformationMessage('A run is in progress; open past runs when it has finished.');
-      return undefined;
+    if (this.active?.runId === meta.runId && samePath(this.active.folder.root, folder.root)) {
+      this.shown = this.active;
+      this.changed.fire();
+      return this.shown;
     }
     const pipeline = folder.store.readPipeline(meta.runId);
     if (!pipeline) {
@@ -292,21 +300,22 @@ export class RunController implements vscode.Disposable {
     return this.shown;
   }
 
-  forget(runId: string): void {
-    if (this.shown?.runId === runId && !this.shown.live) {
+  forget(runId: string, folder: FolderState): void {
+    if (this.shown?.runId === runId && samePath(this.shown.folder.root, folder.root) && !this.shown.live) {
       this.shown = undefined;
       this.changed.fire();
     }
   }
 
-  logText(jobId: string, stepId: string, runId = this.shown?.runId): string {
-    const shown = this.shown;
-    if (shown && shown.runId === runId) {
-      const live = shown.logs.get(logKey(jobId, stepId));
+  logText(jobId: string, stepId: string, runId = this.shown?.runId, folderRoot = this.shown?.folder.root): string {
+    const run = [this.active, this.shown].find((item) => item && item.runId === runId && (!folderRoot || samePath(item.folder.root, folderRoot)));
+    if (run) {
+      const live = run.logs.get(logKey(jobId, stepId));
       if (live) return `${live.join('\n')}\n`;
-      return shown.folder.store.readStepLog(shown.runId, jobId, stepId);
+      return run.folder.store.readStepLog(run.runId, jobId, stepId);
     }
     for (const folder of this.model.folders) {
+      if (folderRoot && !samePath(folder.root, folderRoot)) continue;
       const text = runId ? folder.store.readStepLog(runId, jobId, stepId) : '';
       if (text) return text;
     }

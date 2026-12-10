@@ -83,7 +83,7 @@ describe('PipelinesTree', () => {
       const onChange = () => ({ dispose() {} });
       const tree = new HistoryTree(
         { folders, onDidChange: onChange },
-        { shown: undefined, onDidChange: onChange, onDidFinish: onChange },
+        { active: undefined, onDidChange: onChange, onDidFinish: onChange },
       );
       const nodes = tree.getChildren();
       expect(nodes).toHaveLength(2);
@@ -107,7 +107,7 @@ describe('PipelinesTree', () => {
       const onChange = () => ({ dispose() {} });
       const tree = new HistoryTree(
         { folders, onDidChange: onChange },
-        { shown, onDidChange: onChange, onDidFinish: onChange },
+        { active: shown, onDidChange: onChange, onDidFinish: onChange },
       );
       const meta = {
         runId: 'run-0001', buildId: 1, buildNumber: '1', pipelineFile: file,

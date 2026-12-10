@@ -128,7 +128,7 @@ exports.run = async function run() {
 
   await check('opens the graph in a webview panel', async () => {
     await vscode.commands.executeCommand('azpLocal.showGraph', entry.file);
-    await until('the graph tab', () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((tab) => tab.label === 'Graph: azure-pipelines.yml'));
+    await until('the graph tab', () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((tab) => tab.label === `Graph: ${folder.name} · azure-pipelines.yml`));
   });
 
   await check('runs a job up to a step and shows its state, log and history', async () => {

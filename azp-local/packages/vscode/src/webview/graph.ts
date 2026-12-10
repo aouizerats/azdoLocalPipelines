@@ -917,6 +917,7 @@ function focus(id: string, block: ScrollLogicalPosition = 'center'): void {
 window.addEventListener('message', (event: MessageEvent<ToWebview>) => {
   const message = event.data;
   if (message.type === 'model') {
+    clearInterval(readyTimer);
     graph = message.graph;
     title = message.title;
     trusted = message.trusted;
@@ -946,4 +947,5 @@ setInterval(() => {
   for (const node of document.querySelectorAll<HTMLElement>('.time[data-from]')) node.textContent = duration(Number(node.dataset.from));
 }, 1000);
 
+const readyTimer = setInterval(() => post({ type: 'ready' }), 1000);
 post({ type: 'ready' });

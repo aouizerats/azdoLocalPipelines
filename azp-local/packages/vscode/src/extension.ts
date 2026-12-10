@@ -66,9 +66,13 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
 
   const panels = new GraphPanels(context, model, runs, {
     run: (entry, selection) => run(entry, selection),
-    openLog: (jobId, stepId) => void openLog(jobId, stepId),
+    openLog: (jobId, stepId, shown) => {
+      if (shown) void openLog(jobId, stepId, shown);
+    },
     reveal: (src: SourceRef) => void reveal(src),
-    openShell,
+    openShell: (jobId, shown) => {
+      if (shown) openShell(jobId, shown);
+    },
   });
 
   const expandedChanged = new vscode.EventEmitter<vscode.Uri>();
@@ -195,7 +199,8 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     // Asked from a template: focus what the template puts into the pipeline.
     const file = fileOf(arg) ?? vscode.window.activeTextEditor?.document.uri.fsPath;
     const fromTemplate = file && !samePath(file, entry.file) ? templateUse(entry.loaded.pipeline, file).focus : undefined;
-    panels.show(entry, typeof focus === 'string' ? focus : fromTemplate);
+    const fromTree = !!arg && typeof arg === 'object' && 'kind' in arg;
+    panels.show(entry, typeof focus === 'string' ? focus : fromTemplate, fromTree ? undefined : runs.for(entry.file));
   });
   register('azpLocal.expand', async (arg: EntryArg) => {
     const entry = await resolveEntry(arg, 'Expand which pipeline?');
@@ -276,7 +281,7 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
   register('azpLocal.openRun', (node: RunNode) => {
     const shown = runs.open(node.folder, node.meta);
     const entry = shown && model.entry(shown.pipeline.file);
-    if (entry) panels.show(entry);
+    if (entry) panels.show(entry, undefined, shown);
   });
   register('azpLocal.deleteRun', (node: RunNode) => {
     if (runs.active?.runId === node.meta.runId && samePath(runs.active.folder.root, node.folder.root)) {

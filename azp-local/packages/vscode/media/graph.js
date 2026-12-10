@@ -796,6 +796,7 @@ Judged from what is known before the run: ${preview === "depends" ? "decided dur
   window.addEventListener("message", (event) => {
     const message = event.data;
     if (message.type === "model") {
+      clearInterval(readyTimer);
       graph = message.graph;
       title = message.title;
       trusted = message.trusted;
@@ -821,5 +822,6 @@ Judged from what is known before the run: ${preview === "depends" ? "decided dur
   setInterval(() => {
     for (const node of document.querySelectorAll(".time[data-from]")) node.textContent = duration(Number(node.dataset.from));
   }, 1e3);
+  var readyTimer = setInterval(() => post({ type: "ready" }), 1e3);
   post({ type: "ready" });
 })();

@@ -8050,13 +8050,13 @@ var require_ignore = __commonJS({
         const rules = this._rules;
         const { length } = rules;
         const shortcut = this._basenameCount * 2 >= length;
-        const basename13 = shortcut ? basenameOf(path26) : path26;
+        const basename12 = shortcut ? basenameOf(path26) : path26;
         for (let index = 0; index < length; index++) {
           const rule = rules[index];
           const { negative } = rule;
           const skip = unignored === negative && ignored !== unignored || negative && !ignored && !unignored && !checkUnignored;
           if (!skip && rule[mode].test(
-            shortcut && rule._basenameOnly ? basename13 : path26
+            shortcut && rule._basenameOnly ? basename12 : path26
           )) {
             ignored = !negative;
             unignored = negative;
@@ -23035,7 +23035,10 @@ var GraphPanels = class {
     this.actions = actions;
     model.onDidChange(() => this.refreshAll());
     runs.onDidChange(() => {
-      for (const [file, panel] of this.panels) this.post(panel, { type: "run", run: snapshot(this.runs.for(file)) });
+      for (const state of this.panels.values()) {
+        const entry = this.model.entry(state.file);
+        if (entry) this.post(state.panel, { type: "run", run: snapshot(this.runFor(state, entry)) });
+      }
     });
     vscode3.workspace.onDidGrantWorkspaceTrust(() => this.refreshAll());
   }
@@ -23045,23 +23048,27 @@ var GraphPanels = class {
   actions;
   panels = /* @__PURE__ */ new Map();
   dispose() {
-    this.panels.forEach((panel) => panel.dispose());
+    this.panels.forEach(({ panel }) => panel.dispose());
   }
   post(panel, message) {
     void panel.webview.postMessage(message);
   }
   refreshAll() {
-    for (const file of this.panels.keys()) this.sendModel(file);
+    for (const state of this.panels.values()) this.sendModel(state);
   }
-  sendModel(file, focus) {
-    const panel = this.panels.get(file.toLowerCase());
-    const entry = this.model.entry(file);
-    if (!panel || !entry) return;
-    const run = this.runs.for(entry.file);
-    this.post(panel, {
+  runFor(state, entry) {
+    return state.selected ?? this.runs.latestFor(entry);
+  }
+  sendModel(state, focus) {
+    const entry = this.model.entry(state.file);
+    if (!entry) return;
+    const run = this.runFor(state, entry);
+    const title = `${entry.folder.name} \xB7 ${path21.relative(entry.folder.root, entry.file)}`;
+    state.panel.title = `Graph: ${title}`;
+    this.post(state.panel, {
       type: "model",
       graph: entry.graph,
-      title: path21.relative(entry.folder.root, entry.file),
+      title,
       trusted: vscode3.workspace.isTrusted,
       problems: collectProblems(entry.folder.root, entry.loaded.pipeline, entry.folder.config),
       run: snapshot(run),
@@ -23070,23 +23077,70 @@ var GraphPanels = class {
       stale: !!run && !run.live && JSON.stringify(run.pipeline.stages.map((s) => s.jobs.map((j) => j.id))) !== JSON.stringify(entry.loaded.pipeline.stages.map((s) => s.jobs.map((j) => j.id)))
     });
   }
-  show(entry, focus) {
+  show(entry, focus, selected) {
     const key = entry.file.toLowerCase();
     const existing = this.panels.get(key);
     if (existing) {
-      existing.reveal(void 0, true);
-      this.sendModel(entry.file, focus);
+      existing.selected = selected;
+      existing.focus = focus;
+      existing.panel.reveal(void 0, true);
+      this.sendModel(existing, focus);
       return;
     }
     const media = vscode3.Uri.joinPath(this.context.extensionUri, "media");
-    const panel = vscode3.window.createWebviewPanel("azpLocal.graph", `Graph: ${path21.basename(entry.file)}`, { viewColumn: vscode3.ViewColumn.Beside, preserveFocus: true }, {
+    const panel = vscode3.window.createWebviewPanel("azpLocal.graph", `Graph: ${entry.folder.name} \xB7 ${path21.relative(entry.folder.root, entry.file)}`, { viewColumn: vscode3.ViewColumn.Beside, preserveFocus: true }, {
       enableScripts: true,
       retainContextWhenHidden: true,
       localResourceRoots: [media]
     });
     panel.iconPath = vscode3.Uri.joinPath(media, "icon.svg");
-    this.panels.set(key, panel);
+    const state = { panel, file: entry.file, selected, focus };
+    this.panels.set(key, state);
     panel.onDidDispose(() => this.panels.delete(key));
+    panel.webview.onDidReceiveMessage((message) => {
+      const current = this.model.entry(state.file);
+      if (!current) return;
+      switch (message.type) {
+        case "ready":
+          return this.sendModel(state, state.focus);
+        case "source":
+          if (current.loaded.pipeline.files.some((f) => samePath(f, message.src.file)) || current.folder.config.file && samePath(current.folder.config.file, message.src.file)) this.actions.reveal(message.src);
+          return;
+        case "log":
+          return this.actions.openLog(message.jobId, message.stepId, this.runFor(state, current));
+        case "run":
+          state.selected = void 0;
+          return this.actions.run(current, message.selection);
+        case "cancel":
+          return void this.runs.cancel();
+        case "shell":
+          return this.actions.openShell(message.jobId, this.runFor(state, current));
+        case "reveal": {
+          const target = path21.resolve(message.path);
+          if (path21.relative(current.folder.store.root, target).startsWith("..")) return;
+          const uri = vscode3.Uri.file(target);
+          if (message.kind === "summary") void vscode3.commands.executeCommand("markdown.showPreview", uri);
+          else void vscode3.commands.executeCommand("revealFileInOS", uri);
+          return;
+        }
+        case "command": {
+          if (message.command === "rerunFailed") {
+            const run = this.runFor(state, current);
+            const meta = run && run.folder.store.readMeta(run.runId);
+            if (!run || !meta) {
+              void vscode3.window.showWarningMessage("The run is no longer available to re-run.");
+              return;
+            }
+            void vscode3.commands.executeCommand("azpLocal.rerunFailed", { folder: run.folder, meta });
+            return;
+          }
+          const commands4 = { expand: "azpLocal.expand", doctor: "azpLocal.doctor", setInputs: "azpLocal.setInputs" };
+          const command = commands4[message.command];
+          if (command) void vscode3.commands.executeCommand(command, entry.file);
+          return;
+        }
+      }
+    });
     const nonce = crypto6.randomBytes(16).toString("base64");
     const { webview } = panel;
     const css = webview.asWebviewUri(vscode3.Uri.joinPath(media, "graph.css"));
@@ -23101,43 +23155,10 @@ var GraphPanels = class {
 <title>Pipeline graph</title>
 </head>
 <body>
-<div id="app"></div>
+<div id="app">Loading pipeline graph\u2026</div>
 <script nonce="${nonce}" src="${js}"></script>
 </body>
 </html>`;
-    webview.onDidReceiveMessage((message) => {
-      const current = this.model.entry(entry.file);
-      if (!current) return;
-      switch (message.type) {
-        case "ready":
-          return this.sendModel(entry.file, focus);
-        case "source":
-          if (current.loaded.pipeline.files.some((f) => samePath(f, message.src.file)) || current.folder.config.file && samePath(current.folder.config.file, message.src.file)) this.actions.reveal(message.src);
-          return;
-        case "log":
-          return this.actions.openLog(message.jobId, message.stepId);
-        case "run":
-          return this.actions.run(current, message.selection);
-        case "cancel":
-          return void this.runs.cancel();
-        case "shell":
-          return this.actions.openShell(message.jobId);
-        case "reveal": {
-          const target = path21.resolve(message.path);
-          if (path21.relative(current.folder.store.root, target).startsWith("..")) return;
-          const uri = vscode3.Uri.file(target);
-          if (message.kind === "summary") void vscode3.commands.executeCommand("markdown.showPreview", uri);
-          else void vscode3.commands.executeCommand("revealFileInOS", uri);
-          return;
-        }
-        case "command": {
-          const commands4 = { expand: "azpLocal.expand", doctor: "azpLocal.doctor", setInputs: "azpLocal.setInputs", rerunFailed: "azpLocal.rerunFailed" };
-          const command = commands4[message.command];
-          if (command) void vscode3.commands.executeCommand(command, entry.file);
-          return;
-        }
-      }
-    });
   }
 };
 
@@ -23802,9 +23823,13 @@ function activate(context) {
   };
   const panels = new GraphPanels(context, model, runs, {
     run: (entry, selection) => run(entry, selection),
-    openLog: (jobId, stepId) => void openLog(jobId, stepId),
+    openLog: (jobId, stepId, shown2) => {
+      if (shown2) void openLog(jobId, stepId, shown2);
+    },
     reveal: (src) => void reveal(src),
-    openShell
+    openShell: (jobId, shown2) => {
+      if (shown2) openShell(jobId, shown2);
+    }
   });
   const expandedChanged = new vscode7.EventEmitter();
   const expandedProvider = {
@@ -23922,7 +23947,8 @@ function activate(context) {
     if (!entry) return;
     const file = fileOf(arg) ?? vscode7.window.activeTextEditor?.document.uri.fsPath;
     const fromTemplate = file && !samePath(file, entry.file) ? templateUse(entry.loaded.pipeline, file).focus : void 0;
-    panels.show(entry, typeof focus === "string" ? focus : fromTemplate);
+    const fromTree = !!arg && typeof arg === "object" && "kind" in arg;
+    panels.show(entry, typeof focus === "string" ? focus : fromTemplate, fromTree ? void 0 : runs.for(entry.file));
   });
   register("azpLocal.expand", async (arg) => {
     const entry = await resolveEntry(arg, "Expand which pipeline?");
@@ -24001,7 +24027,7 @@ function activate(context) {
   register("azpLocal.openRun", (node) => {
     const shown2 = runs.open(node.folder, node.meta);
     const entry = shown2 && model.entry(shown2.pipeline.file);
-    if (entry) panels.show(entry);
+    if (entry) panels.show(entry, void 0, shown2);
   });
   register("azpLocal.deleteRun", (node) => {
     if (runs.active?.runId === node.meta.runId && samePath(runs.active.folder.root, node.folder.root)) {

@@ -9,7 +9,7 @@ It complements Microsoft's [Azure Pipelines](https://marketplace.visualstudio.co
 | | |
 | --- | --- |
 | **Pipelines view** | Pipeline files grouped by workspace folder, with their stages, jobs and steps. Each pipeline keeps the status and durations of its latest run until it runs again or its history is deleted. Collapse the tree using the view toolbar. |
-| **Graph** | Stages as columns, jobs as cards with their matrix legs, arrows for `dependsOn`, badges for conditions and task tiers. Live while running. |
+| **Graph** | Identified by workspace folder and pipeline path. Stages as columns, jobs as cards with their matrix legs, arrows for `dependsOn`, badges for conditions and task tiers. Live while running. |
 | **Step logs** | Read-only documents with timestamps, folding `##[group]` sections, and file references that link to your source. |
 | **Run summary** | Result, duration, test results, coverage, artifacts, uploaded summaries, and the list of what did not run as it would on Azure DevOps. |
 | **Runs view** | Past local runs, identified by workspace folder and pipeline. Open their graphs and logs even while another run is in progress; select the active run to return to its live graph. |

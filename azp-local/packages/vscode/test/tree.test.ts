@@ -47,7 +47,7 @@ describe('PipelinesTree', () => {
     const three = makeEntry(second, 'three.yml');
     for (const entry of [one, two, three]) entry.folder.pipelines.set(entry.file, entry);
     const model = { folders: [first, second, empty], onDidChange: () => ({ dispose() {} }) };
-    const runs = { onDidChange: () => ({ dispose() {} }), for: () => undefined };
+    const runs = { onDidChange: () => ({ dispose() {} }), latestFor: () => undefined };
     const tree = new PipelinesTree(model, runs);
 
     const groups = tree.getChildren();
@@ -59,6 +59,40 @@ describe('PipelinesTree', () => {
     expect(tree.getChildren(groups[1])).toEqual([{ kind: 'pipeline', entry: three }]);
     expect(tree.getTreeItem(pipelines[0])).toMatchObject({ label: 'one.yml', id: `p:${one.file}`, contextValue: 'pipeline' });
     expect(tree.getChildren(pipelines[0])).toEqual([{ kind: 'stage', entry: one, stage: one.graph.stages[0] }]);
+  });
+
+  it('shows each pipeline’s latest job and step status and opens that pipeline’s log', () => {
+    const root = path.resolve('workspace');
+    const folder = { root, name: 'workspace', pipelines: new Map() } as FolderState;
+    const entries = ['one.yml', 'two.yml'].map((name) => {
+      const file = path.join(root, name);
+      const readFile = (requested: string) => requested === file ? 'steps:\n- script: echo hello\n' : undefined;
+      const config = loadConfig(root, readFile);
+      const loaded = loadPipeline(file, { workspaceRoot: root, readFile, config });
+      return { folder, file, loaded, graph: buildGraph(loaded.pipeline, loaded.staticVariables, config) };
+    });
+    const states = entries.map((entry, index) => {
+      const job = entry.graph.stages[0].jobs[0];
+      const step = job.steps[0];
+      const result = index === 0 ? 'failed' : 'succeeded';
+      const view = new RunView([{ jobId: job.id, action: 'run' }]);
+      view.apply({ type: 'step.finished', jobId: job.id, stepId: step.id, result, at: 1 });
+      view.apply({ type: 'job.finished', jobId: job.id, result, at: 2 });
+      view.apply({ type: 'run.finished', result, gaps: [], at: 3 });
+      return { folder, pipeline: entry.loaded.pipeline, runId: `run-${index}`, live: false, view, logs: new Map<string, string[]>(), selection: 'pipeline' };
+    });
+    const tree = new PipelinesTree(
+      { folders: [folder], onDidChange: () => ({ dispose() {} }) },
+      { onDidChange: () => ({ dispose() {} }), latestFor: (entry) => states[entries.indexOf(entry)] },
+    );
+    for (const [index, entry] of entries.entries()) {
+      const pipeline = { kind: 'pipeline' as const, entry };
+      const job = tree.getChildren(pipeline)[0];
+      const step = tree.getChildren(job)[0];
+      expect(tree.getTreeItem(pipeline).description).toContain(`run-${index}`);
+      expect(tree.getTreeItem(job).iconPath).toMatchObject({ id: index === 0 ? 'error' : 'pass' });
+      expect(tree.getTreeItem(step).command).toEqual({ command: 'azpLocal.openLog', title: 'Open step log', arguments: [step] });
+    }
   });
 
   describe('HistoryTree', () => {
@@ -129,7 +163,7 @@ describe('PipelinesTree', () => {
 
   it('returns no root nodes for an empty workspace', () => {
     const model = { folders: [], onDidChange: () => ({ dispose() {} }) };
-    const runs = { onDidChange: () => ({ dispose() {} }), for: () => undefined };
+    const runs = { onDidChange: () => ({ dispose() {} }), latestFor: () => undefined };
     expect(new PipelinesTree(model, runs).getChildren()).toEqual([]);
   });
 });

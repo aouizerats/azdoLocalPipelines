@@ -16765,12 +16765,12 @@ async function publish(ctx, sourcePath, artifactName, kind = "pipeline") {
         }
         const existing = listDirectory(dest);
         const incoming = listDirectory(staged);
-        const normalize3 = (relativePath) => process.platform === "win32" ? relativePath.toLowerCase() : relativePath;
+        const normalize4 = (relativePath) => process.platform === "win32" ? relativePath.toLowerCase() : relativePath;
         const collision = incoming.find((file) => {
-          const incomingPath = normalize3(file.rel);
+          const incomingPath = normalize4(file.rel);
           const target = path12.join(dest, ...file.rel.split("/"));
           return fs8.existsSync(target) || existing.some((existingFile) => {
-            const existingPath = normalize3(existingFile.rel);
+            const existingPath = normalize4(existingFile.rel);
             return incomingPath === existingPath || incomingPath.startsWith(`${existingPath}/`) || existingPath.startsWith(`${incomingPath}/`);
           });
         });
@@ -23253,11 +23253,13 @@ var RunController = class {
     this.status = vscode5.window.createStatusBarItem(vscode5.StatusBarAlignment.Left, 50);
     this.status.command = "azpLocal.cancel";
     this.tests = vscode5.tests.createTestController("azpLocal.results", "Pipelines (local)");
+    model.onDidChange(() => this.latest.clear());
   }
   context;
   model;
   shown;
   active;
+  latest = /* @__PURE__ */ new Map();
   changed = new vscode5.EventEmitter();
   onDidChange = this.changed.event;
   logged = new vscode5.EventEmitter();
@@ -23282,6 +23284,19 @@ var RunController = class {
   /** The run to draw for a pipeline file, when there is one. */
   for(file) {
     return this.shown && samePath(this.shown.pipeline.file, file) ? this.shown : void 0;
+  }
+  /** The latest run of a pipeline, independently of the run selected for the graph. */
+  latestFor(entry) {
+    if (this.active && samePath(this.active.folder.root, entry.folder.root) && samePath(this.active.pipeline.file, entry.file)) return this.active;
+    const key = `${path23.normalize(entry.folder.root).toLowerCase()}\0${path23.normalize(entry.file).toLowerCase()}`;
+    if (!this.latest.has(key)) {
+      const meta = entry.folder.store.listRuns().filter((run2) => samePath(run2.pipelineFile, entry.file)).sort((a, b) => b.startedAt - a.startedAt || b.buildId - a.buildId)[0];
+      const run = meta ? this.readRun(entry.folder, meta) : void 0;
+      if (meta && !run) console.warn(`azp-local: run ${meta.runId} in ${entry.folder.root} can no longer be read from the run store.`);
+      if (run && !run.view.result) run.view.result = meta?.result ?? "canceled";
+      this.latest.set(key, run);
+    }
+    return this.latest.get(key);
   }
   notify() {
     if (this.timer) return;
@@ -23416,6 +23431,7 @@ var RunController = class {
     shown2.session = session;
     this.active = shown2;
     this.shown = shown2;
+    this.latest.clear();
     void vscode5.commands.executeCommand("setContext", "azpLocal.running", true);
     this.status.text = `$(sync~spin) Pipeline ${shown2.selection}`;
     this.status.tooltip = "A local pipeline run is in progress. Click to cancel.";
@@ -23474,22 +23490,33 @@ var RunController = class {
       this.changed.fire();
       return this.shown;
     }
-    const pipeline3 = folder.store.readPipeline(meta.runId);
-    if (!pipeline3) {
+    const run = this.readRun(folder, meta);
+    if (!run) {
       void vscode5.window.showWarningMessage(`Run ${meta.runId} can no longer be read from the run store.`);
       return void 0;
     }
-    const view = new RunView(folder.store.readPlan(meta.runId).map((p) => ({ jobId: p.jobId, action: p.action })));
-    for (const event of folder.store.readEvents(meta.runId)) view.apply(event);
-    this.shown = { folder, runId: meta.runId, pipeline: pipeline3, view, logs: /* @__PURE__ */ new Map(), live: false, selection: describeSelection(pipeline3, meta.selection) };
+    this.shown = run;
     this.changed.fire();
     return this.shown;
   }
+  readRun(folder, meta) {
+    const pipeline3 = folder.store.readPipeline(meta.runId);
+    if (!pipeline3) return void 0;
+    const view = new RunView(folder.store.readPlan(meta.runId).map((p) => ({ jobId: p.jobId, action: p.action })));
+    for (const event of folder.store.readEvents(meta.runId)) view.apply(event);
+    return { folder, runId: meta.runId, pipeline: pipeline3, view, logs: /* @__PURE__ */ new Map(), live: false, selection: describeSelection(pipeline3, meta.selection) };
+  }
   forget(runId, folder) {
+    this.latest.clear();
     if (this.shown?.runId === runId && samePath(this.shown.folder.root, folder.root) && !this.shown.live) {
       this.shown = void 0;
-      this.changed.fire();
     }
+    this.changed.fire();
+  }
+  clearHistory() {
+    this.latest.clear();
+    if (this.shown && !this.shown.live) this.shown = void 0;
+    this.changed.fire();
   }
   logText(jobId, stepId, runId = this.shown?.runId, folderRoot = this.shown?.folder.root) {
     const run = [this.active, this.shown].find((item) => item && item.runId === runId && (!folderRoot || samePath(item.folder.root, folderRoot)));
@@ -23592,7 +23619,7 @@ var PipelinesTree = class {
       case "stage":
         return node.stage.jobs.map((job) => ({ kind: "job", entry: node.entry, stage: node.stage, job }));
       case "job": {
-        const run = this.runs.for(node.entry.file)?.view.jobs.get(node.job.id);
+        const run = this.runs.latestFor(node.entry)?.view.jobs.get(node.job.id);
         const known = new Set(node.job.steps.map((s) => s.id));
         const extra = (run?.steps ?? []).filter((s) => !known.has(s.id));
         const synthetic = (id) => extra.filter((s) => id === "init" ? s.id === "__init" : s.id !== "__init").map((s) => ({ id: s.id, displayName: s.displayName ?? s.id, synthetic: true }));
@@ -23610,7 +23637,7 @@ var PipelinesTree = class {
       item.tooltip = node.folder.root;
       return item;
     }
-    const run = this.runs.for(node.entry.file);
+    const run = this.runs.latestFor(node.entry);
     switch (node.kind) {
       case "pipeline": {
         const { entry } = node;
@@ -23682,7 +23709,7 @@ Judged before the run: ${stage.preview}` : void 0;
           for (const issue of state?.issues ?? []) lines.push(`${issue.severity}: ${issue.message}`);
           item.tooltip = new vscode6.MarkdownString(lines.join("\n\n"));
         }
-        item.command = hasLog ? { command: "azpLocal.openLog", title: "Open step log", arguments: [{ jobId: job.id, stepId: step.id }] } : synthetic ? void 0 : { command: "azpLocal.goToSource", title: "Go to YAML", arguments: [node] };
+        item.command = hasLog ? { command: "azpLocal.openLog", title: "Open step log", arguments: [node] } : synthetic ? void 0 : { command: "azpLocal.goToSource", title: "Go to YAML", arguments: [node] };
         return item;
       }
     }
@@ -23756,21 +23783,20 @@ function activate(context) {
   const run = (entry, selection) => {
     if (entry) void runs.start(entry, selection);
   };
-  const openLog = async (jobId, stepId) => {
-    const shown2 = runs.shown;
+  const openLog = async (jobId, stepId, shown2 = runs.shown) => {
     if (!shown2) return;
     const job = findJob(shown2.pipeline, jobId);
     const stepName = findStep(shown2.pipeline, jobId, stepId)?.displayName ?? shown2.view.jobs.get(jobId)?.steps.find((s) => s.id === stepId)?.displayName ?? stepId;
     const live = shown2.live && shown2.view.jobs.get(jobId)?.steps.find((s) => s.id === stepId)?.state === "running";
     await logs.show(shown2.folder.root, shown2.runId, jobId, stepId, `${job?.displayName ?? jobId} - ${stepName}`, live);
   };
-  const openShell = (jobId) => {
-    const command = runs.shown?.view.jobs.get(jobId)?.container;
+  const openShell = (jobId, shown2 = runs.shown) => {
+    const command = shown2?.view.jobs.get(jobId)?.container;
     if (!command) {
       void vscode7.window.showInformationMessage("No container was kept for that job. Turn on 'azpLocal.keepContainersOnFailure' and run it again; a failed job then keeps its container.");
       return;
     }
-    const terminal = vscode7.window.createTerminal({ name: `Job ${findJob(runs.shown.pipeline, jobId)?.displayName ?? jobId}` });
+    const terminal = vscode7.window.createTerminal({ name: `Job ${shown2 ? findJob(shown2.pipeline, jobId)?.displayName ?? jobId : jobId}` });
     terminal.show();
     terminal.sendText(command);
   };
@@ -23929,14 +23955,23 @@ function activate(context) {
       if (!entry2) return void vscode7.window.showWarningMessage(`${arg.meta.pipelineFile} is no longer a pipeline in this workspace.`);
       return run(entry2, { kind: "failed", runId: arg.meta.runId });
     }
-    const entry = (runs.shown && model.entry(runs.shown.pipeline.file)) ?? await resolveEntry(arg, "Re-run the failed jobs of which pipeline?");
+    const entry = arg ? await resolveEntry(arg, "Re-run the failed jobs of which pipeline?") : (runs.shown && model.entry(runs.shown.pipeline.file)) ?? await resolveEntry(void 0, "Re-run the failed jobs of which pipeline?");
     if (!entry) return;
-    const last = runs.for(entry.file)?.runId ?? entry.folder.store.listRuns().find((r) => samePath(r.pipelineFile, entry.file))?.runId;
+    const fromTree = !!arg && typeof arg === "object" && "kind" in arg;
+    const last = (fromTree ? runs.latestFor(entry) : runs.for(entry.file))?.runId ?? entry.folder.store.listRuns().find((r) => samePath(r.pipelineFile, entry.file))?.runId;
     if (!last) return void vscode7.window.showInformationMessage("There is no earlier local run of this pipeline.");
     run(entry, { kind: "failed", runId: last });
   });
   register("azpLocal.cancel", () => runs.cancel());
-  register("azpLocal.openShell", (arg) => openShell("kind" in arg ? arg.kind === "job" ? arg.job.id : "" : arg.jobId));
+  register("azpLocal.openShell", (arg) => {
+    if ("kind" in arg) {
+      if (arg.kind !== "job") return;
+      const latest = runs.latestFor(arg.entry);
+      if (!latest) return void vscode7.window.showInformationMessage("The run for this job is no longer available.");
+      return openShell(arg.job.id, latest);
+    }
+    return openShell(arg.jobId);
+  });
   register("azpLocal.setInputs", async (arg) => {
     const entry = await resolveEntry(arg, "Set parameters and variables for which pipeline?");
     if (entry) await setInputs(entry);
@@ -23948,7 +23983,12 @@ function activate(context) {
     historyTree.refresh();
   });
   register("azpLocal.openLog", (arg) => {
-    if ("kind" in arg) return arg.kind === "step" ? openLog(arg.job.id, arg.step.id) : void 0;
+    if ("kind" in arg) {
+      if (arg.kind !== "step") return;
+      const latest = runs.latestFor(arg.entry);
+      if (!latest) return void vscode7.window.showInformationMessage("The run for this step is no longer available.");
+      return openLog(arg.job.id, arg.step.id, latest);
+    }
     return openLog(arg.jobId, arg.stepId);
   });
   register("azpLocal.goToSource", (arg) => {
@@ -23977,8 +24017,9 @@ function activate(context) {
     if (count === 0) return;
     const choice = await vscode7.window.showWarningMessage(`Delete ${count} local run(s), with their logs and artifacts? Later runs will have no earlier results to reuse.`, { modal: true }, "Delete");
     if (choice !== "Delete") return;
+    if (runs.running) return void vscode7.window.showInformationMessage("A run is in progress; delete runs when it has finished.");
     for (const folder of model.folders) for (const meta of folder.store.listRuns()) folder.store.deleteRun(meta.runId);
-    if (runs.shown) runs.forget(runs.shown.runId, runs.shown.folder);
+    runs.clearHistory();
     historyTree.refresh();
   });
   const taskFor = (definition, scope, name) => new vscode7.Task(

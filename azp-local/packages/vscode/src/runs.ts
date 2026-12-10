@@ -42,6 +42,7 @@ export const formatLogLine = (at: number, line: string) => `${new Date(at).toISO
 export class RunController implements vscode.Disposable {
   shown?: ShownRun;
   active?: ShownRun;
+  private readonly latest = new Map<string, ShownRun | undefined>();
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
   private readonly logged = new vscode.EventEmitter<{ folder: string; runId: string; jobId: string; stepId: string }>();
@@ -59,6 +60,7 @@ export class RunController implements vscode.Disposable {
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
     this.status.command = 'azpLocal.cancel';
     this.tests = vscode.tests.createTestController('azpLocal.results', 'Pipelines (local)');
+    model.onDidChange(() => this.latest.clear());
   }
 
   dispose(): void {
@@ -78,6 +80,21 @@ export class RunController implements vscode.Disposable {
   /** The run to draw for a pipeline file, when there is one. */
   for(file: string): ShownRun | undefined {
     return this.shown && samePath(this.shown.pipeline.file, file) ? this.shown : undefined;
+  }
+
+  /** The latest run of a pipeline, independently of the run selected for the graph. */
+  latestFor(entry: PipelineEntry): ShownRun | undefined {
+    if (this.active && samePath(this.active.folder.root, entry.folder.root) && samePath(this.active.pipeline.file, entry.file)) return this.active;
+    const key = `${path.normalize(entry.folder.root).toLowerCase()}\0${path.normalize(entry.file).toLowerCase()}`;
+    if (!this.latest.has(key)) {
+      const meta = entry.folder.store.listRuns().filter((run) => samePath(run.pipelineFile, entry.file))
+        .sort((a, b) => b.startedAt - a.startedAt || b.buildId - a.buildId)[0];
+      const run = meta ? this.readRun(entry.folder, meta) : undefined;
+      if (meta && !run) console.warn(`azp-local: run ${meta.runId} in ${entry.folder.root} can no longer be read from the run store.`);
+      if (run && !run.view.result) run.view.result = meta?.result ?? 'canceled';
+      this.latest.set(key, run);
+    }
+    return this.latest.get(key);
   }
 
   private notify(): void {
@@ -225,6 +242,7 @@ export class RunController implements vscode.Disposable {
     shown.session = session;
     this.active = shown;
     this.shown = shown;
+    this.latest.clear();
     void vscode.commands.executeCommand('setContext', 'azpLocal.running', true);
     this.status.text = `$(sync~spin) Pipeline ${shown.selection}`;
     this.status.tooltip = 'A local pipeline run is in progress. Click to cancel.';
@@ -288,23 +306,36 @@ export class RunController implements vscode.Disposable {
       this.changed.fire();
       return this.shown;
     }
-    const pipeline = folder.store.readPipeline(meta.runId);
-    if (!pipeline) {
+    const run = this.readRun(folder, meta);
+    if (!run) {
       void vscode.window.showWarningMessage(`Run ${meta.runId} can no longer be read from the run store.`);
       return undefined;
     }
-    const view = new RunView(folder.store.readPlan(meta.runId).map((p) => ({ jobId: p.jobId, action: p.action })));
-    for (const event of folder.store.readEvents(meta.runId)) view.apply(event);
-    this.shown = { folder, runId: meta.runId, pipeline, view, logs: new Map(), live: false, selection: describeSelection(pipeline, meta.selection) };
+    this.shown = run;
     this.changed.fire();
     return this.shown;
   }
 
+  private readRun(folder: FolderState, meta: RunMeta): ShownRun | undefined {
+    const pipeline = folder.store.readPipeline(meta.runId);
+    if (!pipeline) return undefined;
+    const view = new RunView(folder.store.readPlan(meta.runId).map((p) => ({ jobId: p.jobId, action: p.action })));
+    for (const event of folder.store.readEvents(meta.runId)) view.apply(event);
+    return { folder, runId: meta.runId, pipeline, view, logs: new Map(), live: false, selection: describeSelection(pipeline, meta.selection) };
+  }
+
   forget(runId: string, folder: FolderState): void {
+    this.latest.clear();
     if (this.shown?.runId === runId && samePath(this.shown.folder.root, folder.root) && !this.shown.live) {
       this.shown = undefined;
-      this.changed.fire();
     }
+    this.changed.fire();
+  }
+
+  clearHistory(): void {
+    this.latest.clear();
+    if (this.shown && !this.shown.live) this.shown = undefined;
+    this.changed.fire();
   }
 
   logText(jobId: string, stepId: string, runId = this.shown?.runId, folderRoot = this.shown?.folder.root): string {

@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadConfig, loadPipeline, type RunEvent } from '@azp-local/core';
-import type { FolderState, WorkspaceModel } from '../src/model';
+import { buildGraph, loadConfig, loadPipeline, type RunEvent, type RunMeta } from '@azp-local/core';
+import type { FolderState, PipelineEntry, WorkspaceModel } from '../src/model';
 
 const mocks = vi.hoisted(() => ({
   startRun: vi.fn(),
@@ -66,6 +66,7 @@ describe('RunController history during a run', () => {
     const entry = { folder, file, loaded };
     const model = {
       folders: [folder],
+      onDidChange: () => ({ dispose() {} }),
       load: () => entry,
       inputs: () => ({ variables: {} }),
     } as unknown as WorkspaceModel;
@@ -113,8 +114,56 @@ describe('RunController history during a run', () => {
   it('does not confuse runs with the same id in different folders', () => {
     const first = { root: path.resolve('first'), store: { readStepLog: () => 'first' } } as unknown as FolderState;
     const second = { root: path.resolve('second'), store: { readStepLog: () => 'second' } } as unknown as FolderState;
-    const controller = new RunController({} as never, { folders: [first, second] } as WorkspaceModel);
+    const controller = new RunController({} as never, { folders: [first, second], onDidChange: () => ({ dispose() {} }) } as unknown as WorkspaceModel);
     expect(controller.logText('job', 'step', 'same', second.root)).toBe('second');
+    controller.dispose();
+  });
+
+  it('retains the latest status per pipeline independently of history selection and deletion', () => {
+    const root = path.resolve('workspace');
+    const files = [path.join(root, 'first.yml'), path.join(root, 'second.yml')];
+    const readFile = (name: string) => files.includes(name) ? 'steps:\n- script: echo hello\n' : undefined;
+    const config = loadConfig(root, readFile);
+    const loaded = files.map((file) => loadPipeline(file, { workspaceRoot: root, readFile, config }));
+    let history: RunMeta[] = [
+      { runId: 'old', buildId: 1, buildNumber: '1', pipelineFile: files[0], selection: { kind: 'pipeline' }, engine: 'local', startedAt: 1, result: 'failed' },
+      { runId: 'new', buildId: 2, buildNumber: '2', pipelineFile: files[0], selection: { kind: 'pipeline' }, engine: 'local', startedAt: 2, result: 'succeeded' },
+      { runId: 'other', buildId: 3, buildNumber: '3', pipelineFile: files[1], selection: { kind: 'pipeline' }, engine: 'local', startedAt: 3, result: 'failed' },
+    ];
+    const listRuns = vi.fn(() => history);
+    const folder = {
+      root, name: 'workspace', config,
+      store: {
+        listRuns,
+        readPipeline: (id: string) => loaded[id === 'other' ? 1 : 0].pipeline,
+        readPlan: () => [{ jobId: 'job', action: 'run' }],
+        readEvents: (id: string) => [{ type: 'job.finished', jobId: 'job', result: id === 'new' ? 'succeeded' : 'failed', at: 4 }],
+      },
+    } as unknown as FolderState;
+    const entries: PipelineEntry[] = files.map((file, i) => ({
+      folder, file, loaded: loaded[i], graph: buildGraph(loaded[i].pipeline, loaded[i].staticVariables, config),
+    }));
+    const controller = new RunController({} as never, { folders: [folder], onDidChange: () => ({ dispose() {} }) } as unknown as WorkspaceModel);
+
+    expect(controller.latestFor(entries[0])).toMatchObject({ runId: 'new', view: { result: 'succeeded' } });
+    expect(controller.latestFor(entries[1])).toMatchObject({ runId: 'other', view: { result: 'failed' } });
+    controller.open(folder, history[0]);
+    expect(controller.latestFor(entries[0])?.runId).toBe('new');
+    expect(controller.latestFor(entries[1])?.runId).toBe('other');
+    expect(listRuns).toHaveBeenCalledTimes(2);
+
+    controller.active = { ...controller.latestFor(entries[0])!, runId: 'running', live: true };
+    expect(controller.latestFor(entries[0])?.runId).toBe('running');
+    expect(controller.latestFor(entries[1])?.runId).toBe('other');
+    controller.active = undefined;
+
+    history = history.filter((run) => run.runId !== 'new');
+    controller.forget('new', folder);
+    expect(controller.latestFor(entries[0])).toMatchObject({ runId: 'old', view: { result: 'failed' } });
+    history = [];
+    controller.clearHistory();
+    expect(controller.latestFor(entries[0])).toBeUndefined();
+    expect(controller.latestFor(entries[1])).toBeUndefined();
     controller.dispose();
   });
 });

@@ -10,7 +10,7 @@ import { Diagnostics, PipelineLenses } from './editor';
 import { GraphPanels } from './graphPanel';
 import { LOG_SCHEME, LogProvider } from './logs';
 import { WorkspaceModel, findJob, findStep, reveal, samePath, templateUse, type PipelineEntry } from './model';
-import { RunController } from './runs';
+import { RunController, type ShownRun } from './runs';
 import { HistoryTree, PipelinesTree, type PipelineNode, type RunNode } from './tree';
 
 const EXPANDED_SCHEME = 'azp-expanded';
@@ -44,8 +44,7 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     if (entry) void runs.start(entry, selection);
   };
 
-  const openLog = async (jobId: string, stepId: string) => {
-    const shown = runs.shown;
+  const openLog = async (jobId: string, stepId: string, shown: ShownRun | undefined = runs.shown) => {
     if (!shown) return;
     const job = findJob(shown.pipeline, jobId);
     const stepName = findStep(shown.pipeline, jobId, stepId)?.displayName ?? shown.view.jobs.get(jobId)?.steps.find((s) => s.id === stepId)?.displayName ?? stepId;
@@ -53,14 +52,14 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     await logs.show(shown.folder.root, shown.runId, jobId, stepId, `${job?.displayName ?? jobId} - ${stepName}`, live);
   };
 
-  const openShell = (jobId: string) => {
-    const command = runs.shown?.view.jobs.get(jobId)?.container;
+  const openShell = (jobId: string, shown: ShownRun | undefined = runs.shown) => {
+    const command = shown?.view.jobs.get(jobId)?.container;
     if (!command) {
       void vscode.window.showInformationMessage("No container was kept for that job. Turn on 'azpLocal.keepContainersOnFailure' and run it again; a failed job then keeps its container.");
       return;
     }
     // An interactive shell needs a terminal, so this one place uses the docker command rather than the API.
-    const terminal = vscode.window.createTerminal({ name: `Job ${findJob(runs.shown!.pipeline, jobId)?.displayName ?? jobId}` });
+    const terminal = vscode.window.createTerminal({ name: `Job ${shown ? findJob(shown.pipeline, jobId)?.displayName ?? jobId : jobId}` });
     terminal.show();
     terminal.sendText(command);
   };
@@ -229,14 +228,25 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
       if (!entry) return void vscode.window.showWarningMessage(`${arg.meta.pipelineFile} is no longer a pipeline in this workspace.`);
       return run(entry, { kind: 'failed', runId: arg.meta.runId });
     }
-    const entry = (runs.shown && model.entry(runs.shown.pipeline.file)) ?? (await resolveEntry(arg as EntryArg, 'Re-run the failed jobs of which pipeline?'));
+    const entry = arg
+      ? await resolveEntry(arg as EntryArg, 'Re-run the failed jobs of which pipeline?')
+      : (runs.shown && model.entry(runs.shown.pipeline.file)) ?? (await resolveEntry(undefined, 'Re-run the failed jobs of which pipeline?'));
     if (!entry) return;
-    const last = runs.for(entry.file)?.runId ?? entry.folder.store.listRuns().find((r) => samePath(r.pipelineFile, entry.file))?.runId;
+    const fromTree = !!arg && typeof arg === 'object' && 'kind' in arg;
+    const last = (fromTree ? runs.latestFor(entry) : runs.for(entry.file))?.runId ?? entry.folder.store.listRuns().find((r) => samePath(r.pipelineFile, entry.file))?.runId;
     if (!last) return void vscode.window.showInformationMessage('There is no earlier local run of this pipeline.');
     run(entry, { kind: 'failed', runId: last });
   });
   register('azpLocal.cancel', () => runs.cancel());
-  register('azpLocal.openShell', (arg: PipelineNode | { jobId: string }) => openShell('kind' in arg ? (arg.kind === 'job' ? arg.job.id : '') : arg.jobId));
+  register('azpLocal.openShell', (arg: PipelineNode | { jobId: string }) => {
+    if ('kind' in arg) {
+      if (arg.kind !== 'job') return;
+      const latest = runs.latestFor(arg.entry);
+      if (!latest) return void vscode.window.showInformationMessage('The run for this job is no longer available.');
+      return openShell(arg.job.id, latest);
+    }
+    return openShell(arg.jobId);
+  });
   register('azpLocal.setInputs', async (arg: EntryArg) => {
     const entry = await resolveEntry(arg, 'Set parameters and variables for which pipeline?');
     if (entry) await setInputs(entry);
@@ -248,7 +258,12 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     historyTree.refresh();
   });
   register('azpLocal.openLog', (arg: PipelineNode | { jobId: string; stepId: string }) => {
-    if ('kind' in arg) return arg.kind === 'step' ? openLog(arg.job.id, arg.step.id) : undefined;
+    if ('kind' in arg) {
+      if (arg.kind !== 'step') return;
+      const latest = runs.latestFor(arg.entry);
+      if (!latest) return void vscode.window.showInformationMessage('The run for this step is no longer available.');
+      return openLog(arg.job.id, arg.step.id, latest);
+    }
     return openLog(arg.jobId, arg.stepId);
   });
   register('azpLocal.goToSource', (arg: PipelineNode | SourceRef) => {
@@ -277,8 +292,9 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     if (count === 0) return;
     const choice = await vscode.window.showWarningMessage(`Delete ${count} local run(s), with their logs and artifacts? Later runs will have no earlier results to reuse.`, { modal: true }, 'Delete');
     if (choice !== 'Delete') return;
+    if (runs.running) return void vscode.window.showInformationMessage('A run is in progress; delete runs when it has finished.');
     for (const folder of model.folders) for (const meta of folder.store.listRuns()) folder.store.deleteRun(meta.runId);
-    if (runs.shown) runs.forget(runs.shown.runId, runs.shown.folder);
+    runs.clearHistory();
     historyTree.refresh();
   });
 

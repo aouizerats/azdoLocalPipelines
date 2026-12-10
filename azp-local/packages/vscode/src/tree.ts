@@ -46,7 +46,7 @@ export class PipelinesTree implements vscode.TreeDataProvider<PipelineNode> {
 
   constructor(
     private readonly model: Pick<WorkspaceModel, 'folders' | 'onDidChange'>,
-    private readonly runs: Pick<RunController, 'for' | 'onDidChange'>,
+    private readonly runs: Pick<RunController, 'latestFor' | 'onDidChange'>,
   ) {
     model.onDidChange(() => this.changed.fire());
     runs.onDidChange(() => this.changed.fire());
@@ -66,7 +66,7 @@ export class PipelinesTree implements vscode.TreeDataProvider<PipelineNode> {
       case 'stage':
         return node.stage.jobs.map((job) => ({ kind: 'job', entry: node.entry, stage: node.stage, job }));
       case 'job': {
-        const run = this.runs.for(node.entry.file)?.view.jobs.get(node.job.id);
+        const run = this.runs.latestFor(node.entry)?.view.jobs.get(node.job.id);
         const known = new Set(node.job.steps.map((s) => s.id));
         const extra = (run?.steps ?? []).filter((s) => !known.has(s.id));
         const synthetic = (id: string) => extra.filter((s) => (id === 'init' ? s.id === '__init' : s.id !== '__init')).map((s) => ({ id: s.id, displayName: s.displayName ?? s.id, synthetic: true as const }));
@@ -85,7 +85,7 @@ export class PipelinesTree implements vscode.TreeDataProvider<PipelineNode> {
       item.tooltip = node.folder.root;
       return item;
     }
-    const run = this.runs.for(node.entry.file);
+    const run = this.runs.latestFor(node.entry);
     switch (node.kind) {
       case 'pipeline': {
         const { entry } = node;
@@ -158,7 +158,7 @@ export class PipelinesTree implements vscode.TreeDataProvider<PipelineNode> {
         }
         // With a run on screen a click opens the log; otherwise it goes to the YAML.
         item.command = hasLog
-          ? { command: 'azpLocal.openLog', title: 'Open step log', arguments: [{ jobId: job.id, stepId: step.id }] }
+          ? { command: 'azpLocal.openLog', title: 'Open step log', arguments: [node] }
           : synthetic
             ? undefined
             : { command: 'azpLocal.goToSource', title: 'Go to YAML', arguments: [node] };

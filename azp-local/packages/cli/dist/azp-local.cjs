@@ -6910,14 +6910,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs17 = this.flowScalar(this.type);
+              const fs18 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs17, sep: [] });
+                map.items.push({ start, key: fs18, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs17);
+                this.stack.push(fs18);
               } else {
-                Object.assign(it, { key: fs17, sep: [] });
+                Object.assign(it, { key: fs18, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7045,13 +7045,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs17 = this.flowScalar(this.type);
+              const fs18 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs17, sep: [] });
+                fc.items.push({ start: [], key: fs18, sep: [] });
               else if (it.sep)
-                this.stack.push(fs17);
+                this.stack.push(fs18);
               else
-                Object.assign(it, { key: fs17, sep: [] });
+                Object.assign(it, { key: fs18, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -9347,7 +9347,7 @@ var require_streamx = __commonJS({
         fn().then((src) => {
           if (src === null) return out.end();
           if (out.destroying) return;
-          pipeline3(src, out, noop);
+          pipeline4(src, out, noop);
         }).catch((err) => out.destroy(err));
         return out;
       }
@@ -9634,13 +9634,13 @@ var require_streamx = __commonJS({
     }
     function pipelinePromise(...streams) {
       return new Promise((resolve10, reject) => {
-        return pipeline3(...streams, (err) => {
+        return pipeline4(...streams, (err) => {
           if (err) return reject(err);
           resolve10();
         });
       });
     }
-    function pipeline3(stream, ...streams) {
+    function pipeline4(stream, ...streams) {
       const all = Array.isArray(stream) ? [...stream, ...streams] : [stream, ...streams];
       const done = all.length && typeof all[all.length - 1] === "function" ? all.pop() : null;
       if (all.length < 2) throw StreamError.BAD_ARGUMENT("Pipeline requires at least 2 streams");
@@ -9738,7 +9738,7 @@ var require_streamx = __commonJS({
       return s._writev !== Writable.prototype._writev && s._writev !== Duplex.prototype._writev;
     }
     module2.exports = {
-      pipeline: pipeline3,
+      pipeline: pipeline4,
       pipelinePromise,
       isStream,
       isStreamx,
@@ -12405,7 +12405,7 @@ var require_picomatch2 = __commonJS({
 
 // packages/cli/src/main.ts
 var crypto6 = __toESM(require("node:crypto"), 1);
-var fs16 = __toESM(require("node:fs"), 1);
+var fs17 = __toESM(require("node:fs"), 1);
 var os5 = __toESM(require("node:os"), 1);
 var path19 = __toESM(require("node:path"), 1);
 var readline = __toESM(require("node:readline"), 1);
@@ -14589,8 +14589,8 @@ function aggregate(statuses) {
   return "Succeeded";
 }
 var RunState = class {
-  constructor(pipeline3) {
-    this.pipeline = pipeline3;
+  constructor(pipeline4) {
+    this.pipeline = pipeline4;
   }
   pipeline;
   jobs = /* @__PURE__ */ new Map();
@@ -14744,21 +14744,21 @@ var passed = (record2) => {
   const status = record2 && statusOf(record2.result);
   return status === "Succeeded" || status === "SucceededWithIssues";
 };
-function upstreamStages(pipeline3, stage, into = /* @__PURE__ */ new Set()) {
+function upstreamStages(pipeline4, stage, into = /* @__PURE__ */ new Set()) {
   for (const dep of stage.dependsOn) {
     if (into.has(dep)) continue;
     into.add(dep);
-    const upstream = pipeline3.stages.find((s) => s.id === dep);
-    if (upstream) upstreamStages(pipeline3, upstream, into);
+    const upstream = pipeline4.stages.find((s) => s.id === dep);
+    if (upstream) upstreamStages(pipeline4, upstream, into);
   }
   return into;
 }
-function downstreamStages(pipeline3, stageId) {
+function downstreamStages(pipeline4, stageId) {
   const out = /* @__PURE__ */ new Set();
   let grew = true;
   while (grew) {
     grew = false;
-    for (const stage of pipeline3.stages) {
+    for (const stage of pipeline4.stages) {
       if (!out.has(stage.id) && stage.dependsOn.some((dep) => dep === stageId || out.has(dep))) {
         out.add(stage.id);
         grew = true;
@@ -14770,9 +14770,9 @@ function downstreamStages(pipeline3, stageId) {
 function matchesJob(job, wanted) {
   return job.id === wanted || `${job.stageId}.${job.name}` === wanted;
 }
-function createPlan(pipeline3, selection, opts) {
-  const all = pipeline3.stages.flatMap((stage) => stage.jobs);
-  const stageOf = (job) => pipeline3.stages.find((s) => s.id === job.stageId);
+function createPlan(pipeline4, selection, opts) {
+  const all = pipeline4.stages.flatMap((stage) => stage.jobs);
+  const stageOf = (job) => pipeline4.stages.find((s) => s.id === job.stageId);
   const selected = /* @__PURE__ */ new Set();
   const reuse = /* @__PURE__ */ new Map();
   let untilStepId;
@@ -14781,7 +14781,7 @@ function createPlan(pipeline3, selection, opts) {
       all.forEach((job) => selected.add(job.id));
       break;
     case "stage": {
-      const stages = /* @__PURE__ */ new Set([selection.stageId, ...selection.andLater ? downstreamStages(pipeline3, selection.stageId) : []]);
+      const stages = /* @__PURE__ */ new Set([selection.stageId, ...selection.andLater ? downstreamStages(pipeline4, selection.stageId) : []]);
       all.filter((job) => stages.has(job.stageId)).forEach((job) => selected.add(job.id));
       break;
     }
@@ -14811,7 +14811,7 @@ function createPlan(pipeline3, selection, opts) {
         }
       }
     }
-    for (const upstream of upstreamStages(pipeline3, stage)) {
+    for (const upstream of upstreamStages(pipeline4, stage)) {
       for (const other of all.filter((j) => j.stageId === upstream)) {
         if (!selected.has(other.id) && !needed.has(other.id)) needed.add(other.id);
       }
@@ -14825,16 +14825,16 @@ function createPlan(pipeline3, selection, opts) {
     const kept = reuse.get(job.id);
     if (kept) return { job, action: "reuse", reason: `passed in run ${kept.runId}`, reused: kept };
     if (needed.has(job.id)) {
-      const record2 = opts.history?.lastSuccessful(pipeline3.file, job.id);
+      const record2 = opts.history?.lastSuccessful(pipeline4.file, job.id);
       if (record2) return { job, action: "reuse", reason: `needed by the selection; result reused from run ${record2.runId}`, reused: record2 };
       return { job, action: "run", reason: "needed by the selection; no earlier result to reuse" };
     }
     return { job, action: "omit", reason: "not selected" };
   });
-  return { pipeline: pipeline3, selection, jobs, variables: opts.variables ?? {}, buildId: opts.buildId, buildNumber: opts.buildNumber };
+  return { pipeline: pipeline4, selection, jobs, variables: opts.variables ?? {}, buildId: opts.buildId, buildNumber: opts.buildNumber };
 }
-function selectByName(pipeline3, names) {
-  const jobs = pipeline3.stages.flatMap((s) => s.jobs);
+function selectByName(pipeline4, names) {
+  const jobs = pipeline4.stages.flatMap((s) => s.jobs);
   const jobId = (name) => {
     if (jobs.some((j) => matchesJob(j, name))) return name;
     const [base, leg] = name.split(".");
@@ -14843,8 +14843,8 @@ function selectByName(pipeline3, names) {
     return leg ? match.id : `${match.stageId}.${match.name}`;
   };
   const stageId = (name) => {
-    const match = pipeline3.stages.find((s) => s.id.toLowerCase() === name.toLowerCase());
-    if (!match) throw new Error(`No stage named '${name}'. Stages: ${pipeline3.stages.map((s) => s.id).join(", ")}`);
+    const match = pipeline4.stages.find((s) => s.id.toLowerCase() === name.toLowerCase());
+    if (!match) throw new Error(`No stage named '${name}'. Stages: ${pipeline4.stages.map((s) => s.id).join(", ")}`);
     return match.id;
   };
   if (names.step) {
@@ -14861,8 +14861,8 @@ function selectByName(pipeline3, names) {
   if (names.fromStage) return { kind: "stage", stageId: stageId(names.fromStage), andLater: true };
   return { kind: "pipeline" };
 }
-function describeSelection(pipeline3, selection) {
-  const jobName = (id) => pipeline3.stages.flatMap((s) => s.jobs).find((j) => matchesJob(j, id))?.name ?? id;
+function describeSelection(pipeline4, selection) {
+  const jobName = (id) => pipeline4.stages.flatMap((s) => s.jobs).find((j) => matchesJob(j, id))?.name ?? id;
   switch (selection.kind) {
     case "pipeline":
       return "whole pipeline";
@@ -14953,9 +14953,9 @@ function overrideText(step) {
       return `task code from ${o.path}`;
   }
 }
-function knownVariables(pipeline3, stage, job, base, config) {
+function knownVariables(pipeline4, stage, job, base, config) {
   const vars = { ...base };
-  for (const decl of [...pipeline3.variables, ...stage.variables, ...job.variables]) {
+  for (const decl of [...pipeline4.variables, ...stage.variables, ...job.variables]) {
     if (decl.group) {
       for (const [name, entry] of Object.entries(config.variableGroups[decl.group] ?? {})) {
         if (!entry.secret && entry.value !== void 0) vars[name] = entry.value;
@@ -14967,19 +14967,19 @@ function knownVariables(pipeline3, stage, job, base, config) {
   Object.assign(vars, job.matrixLeg?.variables ?? {});
   return vars;
 }
-function buildGraph(pipeline3, base, config, platform = process.platform) {
+function buildGraph(pipeline4, base, config, platform = process.platform) {
   const columns = /* @__PURE__ */ new Map();
   const column = (stage, trail = []) => {
     const cached = columns.get(stage.id);
     if (cached !== void 0) return cached;
     if (trail.includes(stage.id)) return 0;
-    const deps = stage.dependsOn.map((id) => pipeline3.stages.find((s) => s.id === id)).filter((s) => !!s);
+    const deps = stage.dependsOn.map((id) => pipeline4.stages.find((s) => s.id === id)).filter((s) => !!s);
     const value = deps.length ? Math.max(...deps.map((d) => column(d, [...trail, stage.id]))) + 1 : 0;
     columns.set(stage.id, value);
     return value;
   };
-  const stages = pipeline3.stages.map((stage) => {
-    const stageVars = knownVariables(pipeline3, stage, { variables: [] }, base, config);
+  const stages = pipeline4.stages.map((stage) => {
+    const stageVars = knownVariables(pipeline4, stage, { variables: [] }, base, config);
     return {
       id: stage.id,
       displayName: stage.displayName,
@@ -14990,7 +14990,7 @@ function buildGraph(pipeline3, base, config, platform = process.platform) {
       preview: stage.condition !== DEFAULT_CONDITION ? previewCondition(stage.condition, (n) => lookupCI(stageVars, n)) : void 0,
       src: stage.src,
       jobs: stage.jobs.map((job) => {
-        const vars = knownVariables(pipeline3, stage, job, base, config);
+        const vars = knownVariables(pipeline4, stage, job, base, config);
         const known = (name) => lookupCI(vars, name);
         const target = resolveTarget(job, config, platform);
         const tiers = { 1: 0, 2: 0, 3: 0 };
@@ -15033,13 +15033,13 @@ function buildGraph(pipeline3, base, config, platform = process.platform) {
     };
   });
   return {
-    title: path5.basename(pipeline3.file),
-    runName: pipeline3.name,
-    file: pipeline3.file,
-    triggers: pipeline3.triggers,
+    title: path5.basename(pipeline4.file),
+    runName: pipeline4.name,
+    file: pipeline4.file,
+    triggers: pipeline4.triggers,
     stages,
-    errors: pipeline3.diagnostics.filter((d) => d.severity === "error").length,
-    warnings: pipeline3.diagnostics.filter((d) => d.severity === "warning").length
+    errors: pipeline4.diagnostics.filter((d) => d.severity === "error").length,
+    warnings: pipeline4.diagnostics.filter((d) => d.severity === "warning").length
   };
 }
 function renderGraphText(graph) {
@@ -15638,10 +15638,10 @@ function analysePipelines(pipelines, config, platform = process.platform) {
       message: "dockerSocket is enabled: steps can control Docker on this machine, which is equivalent to root on the host."
     });
   }
-  for (const pipeline3 of pipelines) {
-    const errors = pipeline3.diagnostics.filter((d) => d.severity === "error");
+  for (const pipeline4 of pipelines) {
+    const errors = pipeline4.diagnostics.filter((d) => d.severity === "error");
     for (const d of errors) findings.push({ level: "error", area: "Expansion", message: `${d.message} (${describeSource(d.source)})` });
-    const jobs = pipeline3.stages.flatMap((s) => s.jobs);
+    const jobs = pipeline4.stages.flatMap((s) => s.jobs);
     const pools = /* @__PURE__ */ new Map();
     for (const job of jobs) {
       const label = job.container ? `container ${job.container.image}` : job.pool.label || "(default pool)";
@@ -15664,7 +15664,7 @@ function analysePipelines(pipelines, config, platform = process.platform) {
       }
     }
     const groups = /* @__PURE__ */ new Set();
-    for (const decl of [...pipeline3.variables, ...pipeline3.stages.flatMap((s) => s.variables), ...jobs.flatMap((j) => j.variables)]) {
+    for (const decl of [...pipeline4.variables, ...pipeline4.stages.flatMap((s) => s.variables), ...jobs.flatMap((j) => j.variables)]) {
       if (decl.group) groups.add(decl.group);
     }
     for (const group of groups) {
@@ -15740,7 +15740,7 @@ function renderFindings(findings) {
 
 // packages/engine-local/src/engine.ts
 var crypto5 = __toESM(require("node:crypto"), 1);
-var fs14 = __toESM(require("node:fs"), 1);
+var fs15 = __toESM(require("node:fs"), 1);
 var os4 = __toESM(require("node:os"), 1);
 var path18 = __toESM(require("node:path"), 1);
 
@@ -16332,9 +16332,11 @@ var HostBackend = class {
 };
 
 // packages/engine-local/src/docker.ts
+var fs8 = __toESM(require("node:fs"), 1);
 var http = __toESM(require("node:http"), 1);
 var os2 = __toESM(require("node:os"), 1);
 var path11 = __toESM(require("node:path"), 1);
+var import_promises3 = require("node:stream/promises");
 var DockerError = class extends Error {
   constructor(message, status) {
     super(message);
@@ -16412,14 +16414,21 @@ var DockerClient = class _DockerClient {
           agent: false,
           ...this.endpoint.socketPath ? { socketPath: this.endpoint.socketPath } : { host: this.endpoint.host, port: this.endpoint.port }
         },
-        resolve10
+        (res) => {
+          res.once("end", () => {
+            if (!req.writableEnded) req.destroy();
+          });
+          resolve10(res);
+        }
       );
       req.on("error", (err) => reject(new DockerError(err.message)));
       if (opts.timeoutMs) req.setTimeout(opts.timeoutMs, () => req.destroy(new Error("timed out")));
       if (payload) req.end(payload);
       else if (opts.body) {
-        opts.body.on("error", (err) => req.destroy(err));
-        opts.body.pipe(req);
+        const body = opts.body;
+        req.once("close", () => body.destroy());
+        body.on("error", (err) => req.destroy(err));
+        body.pipe(req);
       } else req.end();
     });
   }
@@ -16609,28 +16618,45 @@ var DockerClient = class _DockerClient {
     });
     _DockerClient.archiveUploads.set(endpoint, pending);
     await previous;
+    let stagingDir;
     try {
+      stagingDir = await fs8.promises.mkdtemp(path11.join(os2.tmpdir(), "azpl-upload-"));
+      const archive = path11.join(stagingDir, "archive.tar");
+      await (0, import_promises3.pipeline)(createTar(), fs8.createWriteStream(archive, { flags: "wx", mode: 384 }));
+      const { size } = await fs8.promises.stat(archive);
       for (let attempt = 0; attempt < 3; attempt++) {
-        const res = await this.request("PUT", `/containers/${container}/archive`, {
-          query: { path: dir },
-          headers: { "Content-Type": "application/x-tar" },
-          body: createTar()
-        });
-        const text2 = await _DockerClient.text(res);
-        const status = res.statusCode ?? 500;
-        if (status < 400) return;
-        const error = _DockerClient.error(text2, status);
-        if (status !== 499 || attempt === 2) {
-          if (status === 499) {
-            throw new DockerError(`${error.message} after ${attempt + 1} archive upload attempt(s).`, status);
+        const body = fs8.createReadStream(archive);
+        try {
+          const res = await this.request("PUT", `/containers/${container}/archive`, {
+            query: { path: dir },
+            headers: { "Content-Type": "application/x-tar", "Content-Length": String(size) },
+            body
+          });
+          const text2 = await _DockerClient.text(res);
+          const status = res.statusCode ?? 500;
+          if (status < 400) return;
+          const error = _DockerClient.error(text2, status);
+          if (status !== 499 || attempt === 2) {
+            if (status === 499) {
+              throw new DockerError(`${error.message} after ${attempt + 1} archive upload attempt(s).`, status);
+            }
+            throw error;
           }
-          throw error;
+        } finally {
+          if (!body.closed) await new Promise((resolve10) => {
+            body.once("close", resolve10);
+            body.destroy();
+          });
         }
         await new Promise((resolve10) => setTimeout(resolve10, 100 * (attempt + 1)));
       }
     } finally {
-      release2();
-      if (_DockerClient.archiveUploads.get(endpoint) === pending) _DockerClient.archiveUploads.delete(endpoint);
+      try {
+        if (stagingDir) await fs8.promises.rm(stagingDir, { recursive: true, force: true });
+      } finally {
+        release2();
+        if (_DockerClient.archiveUploads.get(endpoint) === pending) _DockerClient.archiveUploads.delete(endpoint);
+      }
     }
   }
   /** A tar stream of a file or directory of the container, or undefined when the path does not exist. */
@@ -16707,7 +16733,7 @@ var LineSplitter = class {
 };
 
 // packages/engine-local/src/steps/artifacts.ts
-var fs8 = __toESM(require("node:fs"), 1);
+var fs9 = __toESM(require("node:fs"), 1);
 var path12 = __toESM(require("node:path"), 1);
 var import_picomatch = __toESM(require_picomatch2(), 1);
 var megabytes = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -16771,7 +16797,7 @@ async function checkout(ctx, repository) {
   const listing = await listWorkspaceFiles(root);
   const bytes = listing.files.reduce((sum, file) => {
     try {
-      return sum + fs8.statSync(file.abs).size;
+      return sum + fs9.statSync(file.abs).size;
     } catch {
       return sum;
     }
@@ -16795,34 +16821,34 @@ async function publish(ctx, sourcePath, artifactName, kind = "pipeline") {
   if (!dest || !typeFile) return { result: "failed", message: artifactNameProblem(name) ?? `Artifact name '${name}' is not allowed.` };
   const lockKey = process.platform === "win32" ? dest.toLowerCase() : dest;
   return withArtifactLock(lockKey, async () => {
-    const storedKind = fs8.existsSync(typeFile) ? fs8.readFileSync(typeFile, "utf8") : void 0;
-    if (kind === "pipeline" && fs8.existsSync(dest)) {
+    const storedKind = fs9.existsSync(typeFile) ? fs9.readFileSync(typeFile, "utf8") : void 0;
+    if (kind === "pipeline" && fs9.existsSync(dest)) {
       return { result: "failed", message: `Artifact '${name}' already exists in this run. Artifact names must be unique.` };
     }
-    if (kind === "build" && (storedKind === "pipeline" || fs8.existsSync(dest) && storedKind !== "build")) {
+    if (kind === "build" && (storedKind === "pipeline" || fs9.existsSync(dest) && storedKind !== "build")) {
       return { result: "failed", message: `Build artifact '${name}' cannot be merged with a pipeline artifact.` };
     }
     if (kind === "pipeline") {
       const copied = await backend.copyOut(src, dest);
       if (!copied) return { result: "failed", message: `Path does not exist: ${src}` };
-      fs8.mkdirSync(path12.dirname(typeFile), { recursive: true });
-      fs8.writeFileSync(typeFile, "pipeline");
+      fs9.mkdirSync(path12.dirname(typeFile), { recursive: true });
+      fs9.writeFileSync(typeFile, "pipeline");
       if (copied.skippedLinks > 0) ctx.warn(`${copied.skippedLinks} symbolic link(s) in ${src} were not copied into the artifact.`);
       ctx.log(`Published artifact '${name}': ${copied.files} file(s) from ${src}`);
       ctx.log(`Stored at ${dest}`);
       ctx.emit({ type: "artifact", jobId: ctx.job.id, name, path: dest, files: copied.files });
       return { result: "succeeded" };
     }
-    fs8.mkdirSync(artifactsDir, { recursive: true });
-    const staged = fs8.mkdtempSync(path12.join(artifactsDir, `.${name}-`));
+    fs9.mkdirSync(artifactsDir, { recursive: true });
+    const staged = fs9.mkdtempSync(path12.join(artifactsDir, `.${name}-`));
     try {
       const copied = await backend.copyOut(src, staged);
       if (!copied) return { result: "failed", message: `Path does not exist: ${src}` };
       if (copied.skippedLinks > 0) ctx.warn(`${copied.skippedLinks} symbolic link(s) in ${src} were not copied into the artifact.`);
-      if (!fs8.existsSync(dest)) {
+      if (!fs9.existsSync(dest)) {
         await renameWithRetry(staged, dest);
       } else {
-        if (!fs8.statSync(dest).isDirectory()) {
+        if (!fs9.statSync(dest).isDirectory()) {
           return { result: "failed", message: `Artifact '${name}' cannot be merged because its destination is not a directory.` };
         }
         const existing = listDirectory(dest);
@@ -16831,7 +16857,7 @@ async function publish(ctx, sourcePath, artifactName, kind = "pipeline") {
         const collision = incoming.find((file) => {
           const incomingPath = normalize2(file.rel);
           const target = path12.join(dest, ...file.rel.split("/"));
-          return fs8.existsSync(target) || existing.some((existingFile) => {
+          return fs9.existsSync(target) || existing.some((existingFile) => {
             const existingPath = normalize2(existingFile.rel);
             return incomingPath === existingPath || incomingPath.startsWith(`${existingPath}/`) || existingPath.startsWith(`${incomingPath}/`);
           });
@@ -16843,23 +16869,23 @@ async function publish(ctx, sourcePath, artifactName, kind = "pipeline") {
         try {
           for (const file of incoming) {
             const target = path12.join(dest, ...file.rel.split("/"));
-            fs8.mkdirSync(path12.dirname(target), { recursive: true });
-            fs8.copyFileSync(file.abs, target, fs8.constants.COPYFILE_EXCL);
+            fs9.mkdirSync(path12.dirname(target), { recursive: true });
+            fs9.copyFileSync(file.abs, target, fs9.constants.COPYFILE_EXCL);
             created.push(target);
           }
         } catch (error) {
-          for (const file of created) fs8.rmSync(file, { force: true });
+          for (const file of created) fs9.rmSync(file, { force: true });
           throw error;
         }
       }
-      fs8.mkdirSync(path12.dirname(typeFile), { recursive: true });
-      fs8.writeFileSync(typeFile, "build");
+      fs9.mkdirSync(path12.dirname(typeFile), { recursive: true });
+      fs9.writeFileSync(typeFile, "build");
       ctx.log(`Published build artifact '${name}': ${copied.files} file(s) from ${src}`);
       ctx.log(`Stored at ${dest}`);
       ctx.emit({ type: "artifact", jobId: ctx.job.id, name, path: dest, files: copied.files });
       return { result: "succeeded" };
     } finally {
-      if (fs8.existsSync(staged)) fs8.rmSync(staged, { recursive: true, force: true });
+      if (fs9.existsSync(staged)) fs9.rmSync(staged, { recursive: true, force: true });
     }
   });
 }
@@ -16899,7 +16925,7 @@ async function download(ctx, opts) {
 
 // packages/engine-local/src/steps/cache.ts
 var crypto3 = __toESM(require("node:crypto"), 1);
-var fs9 = __toESM(require("node:fs"), 1);
+var fs10 = __toESM(require("node:fs"), 1);
 var path13 = __toESM(require("node:path"), 1);
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
 var cacheLocks = /* @__PURE__ */ new Map();
@@ -16960,7 +16986,7 @@ async function cache2(ctx) {
   const indexFile = path13.join(store, "index.json");
   const readIndex = () => {
     try {
-      return JSON.parse(fs9.readFileSync(indexFile, "utf8"));
+      return JSON.parse(fs10.readFileSync(indexFile, "utf8"));
     } catch {
       return [];
     }
@@ -17005,8 +17031,8 @@ ${target}`)).sort((a, b) => b.savedAt - a.savedAt)[0];
       }
       const index = readIndex().filter((e) => e.key !== scopedKey);
       index.push({ key: scopedKey, entry, savedAt: Date.now() });
-      fs9.mkdirSync(store, { recursive: true });
-      fs9.writeFileSync(indexFile, JSON.stringify(index, null, 2));
+      fs10.mkdirSync(store, { recursive: true });
+      fs10.writeFileSync(indexFile, JSON.stringify(index, null, 2));
     });
     post.log(`Saved ${target} to the local cache under key: ${key}`);
     return { result: "succeeded" };
@@ -17015,7 +17041,7 @@ ${target}`)).sort((a, b) => b.savedAt - a.savedAt)[0];
 }
 
 // packages/engine-local/src/steps/custom.ts
-var fs10 = __toESM(require("node:fs"), 1);
+var fs11 = __toESM(require("node:fs"), 1);
 var path14 = __toESM(require("node:path"), 1);
 
 // packages/engine-local/src/steps/script.ts
@@ -17125,7 +17151,7 @@ async function runTaskFromFolder(ctx, folder) {
   const hostDir = path14.resolve(ctx.io.workspaceRoot, folder);
   let manifest;
   try {
-    manifest = JSON.parse(fs10.readFileSync(path14.join(hostDir, "task.json"), "utf8"));
+    manifest = JSON.parse(fs11.readFileSync(path14.join(hostDir, "task.json"), "utf8"));
   } catch (err) {
     return { result: "failed", message: `No readable task.json in ${hostDir}: ${err.message}` };
   }
@@ -17153,7 +17179,7 @@ async function runReplacementScript(ctx, script, taskName) {
   const hostFile = path14.resolve(ctx.io.workspaceRoot, script);
   let content;
   try {
-    content = fs10.readFileSync(hostFile, "utf8");
+    content = fs11.readFileSync(hostFile, "utf8");
   } catch {
     return { result: "failed", message: `Replacement script not found: ${hostFile}` };
   }
@@ -17165,7 +17191,7 @@ async function runReplacementScript(ctx, script, taskName) {
 }
 
 // packages/engine-local/src/steps/copy.ts
-var fs11 = __toESM(require("node:fs"), 1);
+var fs12 = __toESM(require("node:fs"), 1);
 var os3 = __toESM(require("node:os"), 1);
 var path15 = __toESM(require("node:path"), 1);
 var import_picomatch3 = __toESM(require_picomatch2(), 1);
@@ -17198,7 +17224,7 @@ async function copyFiles(ctx) {
     preserveTimestamp: ctx.boolInput("preserveTimestamp", false)
   };
   const compiledPatterns = patterns.map(({ source: regex, flags, exclude }) => ({ regex: new RegExp(regex, flags), exclude }));
-  const temporary = fs11.mkdtempSync(path15.join(os3.tmpdir(), "azpl-copy-files-"));
+  const temporary = fs12.mkdtempSync(path15.join(os3.tmpdir(), "azpl-copy-files-"));
   try {
     const copied = await ctx.backend.copyOut(options.source, temporary, options.preserveTimestamp);
     if (!copied) return { result: "failed", message: `CopyFiles@2 source folder does not exist: ${options.source}` };
@@ -17231,12 +17257,12 @@ async function copyFiles(ctx) {
     }
     return { result: "succeeded" };
   } finally {
-    fs11.rmSync(temporary, { recursive: true, force: true });
+    fs12.rmSync(temporary, { recursive: true, force: true });
   }
 }
 
 // packages/engine-local/src/steps/node.ts
-var fs12 = __toESM(require("node:fs"), 1);
+var fs13 = __toESM(require("node:fs"), 1);
 var https = __toESM(require("node:https"), 1);
 var path16 = __toESM(require("node:path"), 1);
 var INDEX_URL = "https://nodejs.org/dist/index.json";
@@ -17271,7 +17297,7 @@ function downloadFile(url, dest, redirects = 3) {
         res.resume();
         return reject(new Error(`HTTP ${res.statusCode} from ${url}`));
       }
-      const out = fs12.createWriteStream(dest);
+      const out = fs13.createWriteStream(dest);
       res.pipe(out);
       out.on("finish", () => out.close(() => resolve10()));
       out.on("error", reject);
@@ -17284,19 +17310,19 @@ async function releases(homeDir) {
   const file = path16.join(homeDir, "node-index.json");
   const read = () => {
     try {
-      return JSON.parse(fs12.readFileSync(file, "utf8"));
+      return JSON.parse(fs13.readFileSync(file, "utf8"));
     } catch {
       return void 0;
     }
   };
   try {
-    if (Date.now() - fs12.statSync(file).mtimeMs < DAY) return read();
+    if (Date.now() - fs13.statSync(file).mtimeMs < DAY) return read();
   } catch {
   }
   try {
     const all = JSON.parse(await fetchText(INDEX_URL)).map((r) => ({ version: r.version.replace(/^v/, ""), lts: r.lts }));
-    fs12.mkdirSync(homeDir, { recursive: true });
-    fs12.writeFileSync(file, JSON.stringify(all));
+    fs13.mkdirSync(homeDir, { recursive: true });
+    fs13.writeFileSync(file, JSON.stringify(all));
     return all;
   } catch {
     return read();
@@ -17396,7 +17422,7 @@ async function useNode(ctx) {
 }
 
 // packages/engine-local/src/steps/publish.ts
-var fs13 = __toESM(require("node:fs"), 1);
+var fs14 = __toESM(require("node:fs"), 1);
 var path17 = __toESM(require("node:path"), 1);
 var import_picomatch4 = __toESM(require_picomatch2(), 1);
 
@@ -21692,11 +21718,11 @@ async function publishTestResults(ctx) {
   }
   const parts = [];
   const keepDir = path17.join(ctx.io.runDir, "tests", safe2(ctx.job.id));
-  fs13.mkdirSync(keepDir, { recursive: true });
+  fs14.mkdirSync(keepDir, { recursive: true });
   for (const [i, file] of files.entries()) {
     const content = await ctx.backend.readFile(file);
     if (!content) continue;
-    fs13.writeFileSync(path17.join(keepDir, `${i}-${safe2(ctx.backend.p.basename(file))}`), content);
+    fs14.writeFileSync(path17.join(keepDir, `${i}-${safe2(ctx.backend.p.basename(file))}`), content);
     try {
       parts.push(parseJUnit(content.toString("utf8"), title));
     } catch (err) {
@@ -21724,11 +21750,11 @@ async function publishCoverage(ctx) {
     return { result: "succeeded" };
   }
   const keepDir = path17.join(ctx.io.runDir, "coverage", safe2(ctx.job.id));
-  fs13.mkdirSync(keepDir, { recursive: true });
+  fs14.mkdirSync(keepDir, { recursive: true });
   for (const file of files) {
     const content = await ctx.backend.readFile(file);
     if (!content) continue;
-    fs13.writeFileSync(path17.join(keepDir, safe2(ctx.backend.p.basename(file))), content);
+    fs14.writeFileSync(path17.join(keepDir, safe2(ctx.backend.p.basename(file))), content);
     const summary = parseCoverage(content.toString("utf8"));
     if (!summary) {
       ctx.warn(`${file} is neither Cobertura XML nor lcov; it was stored but not summarised.`);
@@ -21924,7 +21950,7 @@ var Run = class {
       if (image.startsWith(`${BUILT_IN_IMAGE}:`)) {
         const release2 = image.slice(BUILT_IN_IMAGE.length + 1);
         const context = path18.join(this.settings.imagesDir, "ubuntu");
-        if (!fs14.existsSync(path18.join(context, "Dockerfile"))) throw new Error(`The Dockerfile for the built-in image is missing from ${context}.`);
+        if (!fs15.existsSync(path18.join(context, "Dockerfile"))) throw new Error(`The Dockerfile for the built-in image is missing from ${context}.`);
         log(`Building ${image} from ${context}. This happens once; later runs reuse the image.`);
         await docker.build(packFiles(listDirectory(context)), image, { UBUNTU_VERSION: release2 }, (text2) => {
           for (const line of text2.split("\n")) if (line.trim()) log(line.trimEnd());
@@ -22551,12 +22577,12 @@ var JobRunner = class {
         this.postSteps.push({ displayName, run: runPost });
       },
       jobStatus: () => this.status,
-      findArtifact: (name) => artifactDirs().map((dir) => artifactPath(dir, name)).find((dir) => !!dir && fs14.existsSync(dir)),
+      findArtifact: (name) => artifactDirs().map((dir) => artifactPath(dir, name)).find((dir) => !!dir && fs15.existsSync(dir)),
       listArtifacts: () => {
         const names = /* @__PURE__ */ new Set();
         for (const dir of artifactDirs()) {
           try {
-            fs14.readdirSync(dir, { withFileTypes: true }).forEach((entry) => entry.isDirectory() && names.add(entry.name));
+            fs15.readdirSync(dir, { withFileTypes: true }).forEach((entry) => entry.isDirectory() && names.add(entry.name));
           } catch {
           }
         }
@@ -22681,9 +22707,9 @@ var JobRunner = class {
         this.pending.push(
           backend.readFile(backend.p.resolve(backend.paths.sources, source)).then((content) => {
             if (!content) return this.issue(stepId, "warning", `Summary file not found: ${source}`);
-            fs14.mkdirSync(dir, { recursive: true });
+            fs15.mkdirSync(dir, { recursive: true });
             const file = path18.join(dir, safe3(backend.p.basename(source)));
-            fs14.writeFileSync(file, content);
+            fs15.writeFileSync(file, content);
             run.emit({ type: "summary", jobId: job.id, stepId, name, path: file });
           })
         );
@@ -22724,7 +22750,7 @@ var JobRunner = class {
 };
 
 // packages/engine-local/src/doctor.ts
-var fs15 = __toESM(require("node:fs"), 1);
+var fs16 = __toESM(require("node:fs"), 1);
 var gigabytes = (bytes) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 async function checkDocker(pipelines, config, opts = {}) {
   const findings = [];
@@ -22773,8 +22799,8 @@ async function checkDocker(pipelines, config, opts = {}) {
   }
   if (opts.storeDir) {
     try {
-      fs15.mkdirSync(opts.storeDir, { recursive: true });
-      const stat = fs15.statfsSync(opts.storeDir);
+      fs16.mkdirSync(opts.storeDir, { recursive: true });
+      const stat = fs16.statfsSync(opts.storeDir);
       const free = stat.bavail * stat.bsize;
       findings.push({
         level: free < 5 * 1024 ** 3 ? "warning" : "ok",
@@ -22893,7 +22919,7 @@ function printDiagnostics(diagnostics, root) {
 }
 function imagesDir() {
   const candidates = [path19.join(__dirname, "images"), path19.join(__dirname, "..", "images"), path19.join(__dirname, "..", "..", "images")];
-  return candidates.find((dir) => fs16.existsSync(path19.join(dir, "ubuntu", "Dockerfile"))) ?? candidates[0];
+  return candidates.find((dir) => fs17.existsSync(path19.join(dir, "ubuntu", "Dockerfile"))) ?? candidates[0];
 }
 function openWorkspace(args) {
   const root = path19.resolve(args.flags.get("cwd")?.[0] ?? process.cwd());
@@ -22950,7 +22976,7 @@ async function approveIsolation(ws, args, risks, fingerprint) {
   const key = ws.root.toLowerCase();
   let approvals = {};
   try {
-    approvals = JSON.parse(fs16.readFileSync(file, "utf8"));
+    approvals = JSON.parse(fs17.readFileSync(file, "utf8"));
   } catch {
   }
   if (approvals[key] === fingerprint) return true;
@@ -22968,8 +22994,8 @@ async function approveIsolation(ws, args, risks, fingerprint) {
   const answer = (await ask("  Allow? [a]lways for this repository (until these settings change), [o]nce, [N]o: ")).trim().toLowerCase();
   if (answer === "a" || answer === "always") {
     approvals[key] = fingerprint;
-    fs16.mkdirSync(path19.dirname(file), { recursive: true });
-    fs16.writeFileSync(file, JSON.stringify(approvals, null, 2));
+    fs17.mkdirSync(path19.dirname(file), { recursive: true });
+    fs17.writeFileSync(file, JSON.stringify(approvals, null, 2));
     return true;
   }
   return answer === "o" || answer === "once";
@@ -22979,7 +23005,7 @@ function readSecretsFile(file, root) {
   if (!path19.relative(root, absolute).startsWith("..")) {
     console.error(paint(33, `warning  ${file} is inside the repository. Keep secrets outside it so they are never committed or copied into a job.`));
   }
-  const text2 = fs16.readFileSync(absolute, "utf8");
+  const text2 = fs17.readFileSync(absolute, "utf8");
   const out = {};
   for (const line of text2.split(/\r?\n/)) {
     const m = /^\s*([A-Za-z_][\w.]*)\s*=\s*(.*)$/.exec(line);
@@ -22987,28 +23013,28 @@ function readSecretsFile(file, root) {
   }
   return out;
 }
-function resolveSelection(pipeline3, args, store) {
+function resolveSelection(pipeline4, args, store) {
   const flag = (name) => args.flags.get(name)?.[0];
   if (args.flags.has("rerun-failed") && !flag("step") && !flag("job") && !flag("stage") && !flag("from-stage")) {
     const given = flag("rerun-failed");
-    const runId = given && given !== "true" ? given : store.listRuns().find((r) => path19.resolve(r.pipelineFile) === path19.resolve(pipeline3.file))?.runId;
+    const runId = given && given !== "true" ? given : store.listRuns().find((r) => path19.resolve(r.pipelineFile) === path19.resolve(pipeline4.file))?.runId;
     if (!runId) throw new Error("There is no earlier run of this pipeline to re-run.");
     return { kind: "failed", runId };
   }
-  return selectByName(pipeline3, { step: flag("step"), job: flag("job"), stage: flag("stage"), fromStage: flag("from-stage") });
+  return selectByName(pipeline4, { step: flag("step"), job: flag("job"), stage: flag("stage"), fromStage: flag("from-stage") });
 }
 async function commandRun(ws, args, sharedLimiter, batch = false, prepared, sharedSecrets) {
   const loaded = prepared ?? load(ws, args);
-  const { pipeline: pipeline3 } = loaded;
-  if (pipeline3.diagnostics.some((d) => d.severity === "error")) {
+  const { pipeline: pipeline4 } = loaded;
+  if (pipeline4.diagnostics.some((d) => d.severity === "error")) {
     console.error("The pipeline has errors; nothing was run.");
     return 1;
   }
   const store = new RunStore(ws.storeDir);
-  const selection = resolveSelection(pipeline3, args, store);
+  const selection = resolveSelection(pipeline4, args, store);
   const buildId = store.nextBuildId();
-  const buildNumber = formatBuildNumber(pipeline3.name, /* @__PURE__ */ new Date(), buildId, (base) => store.revision(base), loaded.staticVariables);
-  const plan = createPlan(pipeline3, selection, { history: store, variables: pairs(args.flags.get("var"), "--var"), buildId, buildNumber });
+  const buildNumber = formatBuildNumber(pipeline4.name, /* @__PURE__ */ new Date(), buildId, (base) => store.revision(base), loaded.staticVariables);
+  const plan = createPlan(pipeline4, selection, { history: store, variables: pairs(args.flags.get("var"), "--var"), buildId, buildNumber });
   const flag = (name) => args.flags.get(name)?.[0];
   const maxParallelJobs = Number(flag("max-parallel") ?? 2);
   if (!Number.isInteger(maxParallelJobs) || maxParallelJobs < 1) throw new Error("--max-parallel must be a positive integer.");
@@ -23028,13 +23054,13 @@ async function commandRun(ws, args, sharedLimiter, batch = false, prepared, shar
     matchHostedHardware: args.flags.has("match-hosted-hardware"),
     counter: (prefix, seed) => store.counter(prefix, seed)
   });
-  const jobName = new Map(pipeline3.stages.flatMap((s) => s.jobs).map((j) => [j.id, j.displayName]));
-  const stepName = new Map(pipeline3.stages.flatMap((s) => s.jobs).flatMap((j) => j.steps.map((s) => [`${j.id}/${s.id}`, s.displayName])));
+  const jobName = new Map(pipeline4.stages.flatMap((s) => s.jobs).map((j) => [j.id, j.displayName]));
+  const stepName = new Map(pipeline4.stages.flatMap((s) => s.jobs).flatMap((j) => j.steps.map((s) => [`${j.id}/${s.id}`, s.displayName])));
   const width = Math.min(28, Math.max(...[...jobName.values()].map((n) => n.length)));
-  const pipelineTag = batch ? `${path19.relative(ws.root, pipeline3.file)} | ` : "";
+  const pipelineTag = batch ? `${path19.relative(ws.root, pipeline4.file)} | ` : "";
   const tag = (jobId) => dim(`${pipelineTag}${(jobName.get(jobId) ?? jobId).padEnd(width).slice(0, width)} |`);
   const view = new RunView(plan.jobs.map((j) => ({ jobId: j.job.id, action: j.action })));
-  console.log(bold(`Run ${buildNumber}`) + dim(`  ${describeSelection(pipeline3, selection)}, ${path19.relative(ws.root, pipeline3.file)}`));
+  console.log(bold(`Run ${buildNumber}`) + dim(`  ${describeSelection(pipeline4, selection)}, ${path19.relative(ws.root, pipeline4.file)}`));
   for (const pj of plan.jobs) {
     if (pj.action === "omit") continue;
     console.log(dim(`  ${pj.action === "run" ? "run  " : "reuse"} ${pj.job.displayName}  (${pj.reason})`));
@@ -23125,7 +23151,7 @@ async function commandRun(ws, args, sharedLimiter, batch = false, prepared, shar
   process.on("SIGINT", onSigint);
   const outcome = await session.done;
   process.off("SIGINT", onSigint);
-  printSummary(pipeline3, view, outcome, session.runId, store, batch ? path19.relative(ws.root, pipeline3.file) : void 0);
+  printSummary(pipeline4, view, outcome, session.runId, store, batch ? path19.relative(ws.root, pipeline4.file) : void 0);
   if (outcome.result === "canceled" && outcome.gaps[0] === ISOLATION_DECLINED) return 1;
   switch (outcome.result) {
     case "succeeded":
@@ -23150,7 +23176,7 @@ async function commandRunBatch(ws, args) {
   const maxParallelJobs = Number(args.flags.get("max-parallel")?.[0] ?? 2);
   if (!Number.isInteger(maxParallelJobs) || maxParallelJobs < 1) throw new Error("--max-parallel must be a positive integer.");
   const prepared = files.map((file) => load(ws, { ...args, positional: [file] }));
-  if (prepared.some(({ pipeline: pipeline3 }) => pipeline3.diagnostics.some((d) => d.severity === "error"))) {
+  if (prepared.some(({ pipeline: pipeline4 }) => pipeline4.diagnostics.some((d) => d.severity === "error"))) {
     console.error("At least one pipeline has errors; nothing was run.");
     return 1;
   }
@@ -23170,11 +23196,11 @@ async function commandRunBatch(ws, args) {
   if (results.includes(1)) return 1;
   return results.includes(3) ? 3 : 0;
 }
-function printSummary(pipeline3, view, outcome, runId, store, label) {
+function printSummary(pipeline4, view, outcome, runId, store, label) {
   const took = view.startedAt && view.finishedAt ? formatDuration(view.finishedAt - view.startedAt) : "";
   console.log(`
 ${bold("Summary")}  ${runId}${label ? `  ${label}` : ""}${view.buildNumber ? `  build ${view.buildNumber}` : ""}  ${took}`);
-  for (const stage of pipeline3.stages) {
+  for (const stage of pipeline4.stages) {
     const jobs = stage.jobs.filter((j) => view.jobs.get(j.id)?.state !== "omitted");
     if (jobs.length === 0) continue;
     if (!stage.implicit) console.log(`  ${bold(stage.displayName)}`);

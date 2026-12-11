@@ -7,6 +7,7 @@ import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 export class DockerError extends Error {
   constructor(
@@ -123,14 +124,19 @@ export class DockerClient {
           agent: false,
           ...(this.endpoint.socketPath ? { socketPath: this.endpoint.socketPath } : { host: this.endpoint.host, port: this.endpoint.port }),
         },
-        resolve,
+        (res) => {
+          res.once('end', () => { if (!req.writableEnded) req.destroy(); });
+          resolve(res);
+        },
       );
       req.on('error', (err) => reject(new DockerError(err.message)));
       if (opts.timeoutMs) req.setTimeout(opts.timeoutMs, () => req.destroy(new Error('timed out')));
       if (payload) req.end(payload);
       else if (opts.body) {
-        (opts.body as Readable).on('error', (err) => req.destroy(err));
-        (opts.body as Readable).pipe(req);
+        const body = opts.body as Readable;
+        req.once('close', () => body.destroy());
+        body.on('error', (err) => req.destroy(err));
+        body.pipe(req);
       } else req.end();
     });
   }
@@ -347,28 +353,45 @@ export class DockerClient {
     const pending = new Promise<void>((resolve) => { release = resolve; });
     DockerClient.archiveUploads.set(endpoint, pending);
     await previous;
+    let stagingDir: string | undefined;
     try {
+      // Finish the archive before opening the request; Docker Desktop can reject
+      // interrupted chunked uploads with HTTP 499 and "unexpected EOF".
+      stagingDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'azpl-upload-'));
+      const archive = path.join(stagingDir, 'archive.tar');
+      await pipeline(createTar(), fs.createWriteStream(archive, { flags: 'wx', mode: 0o600 }));
+      const { size } = await fs.promises.stat(archive);
       for (let attempt = 0; attempt < 3; attempt++) {
-        const res = await this.request('PUT', `/containers/${container}/archive`, {
-          query: { path: dir },
-          headers: { 'Content-Type': 'application/x-tar' },
-          body: createTar(),
-        });
-        const text = await DockerClient.text(res);
-        const status = res.statusCode ?? 500;
-        if (status < 400) return;
-        const error = DockerClient.error(text, status);
-        if (status !== 499 || attempt === 2) {
-          if (status === 499) {
-            throw new DockerError(`${error.message} after ${attempt + 1} archive upload attempt(s).`, status);
+        const body = fs.createReadStream(archive);
+        try {
+          const res = await this.request('PUT', `/containers/${container}/archive`, {
+            query: { path: dir },
+            headers: { 'Content-Type': 'application/x-tar', 'Content-Length': String(size) },
+            body,
+          });
+          const text = await DockerClient.text(res);
+          const status = res.statusCode ?? 500;
+          if (status < 400) return;
+          const error = DockerClient.error(text, status);
+          if (status !== 499 || attempt === 2) {
+            if (status === 499) {
+              throw new DockerError(`${error.message} after ${attempt + 1} archive upload attempt(s).`, status);
+            }
+            throw error;
           }
-          throw error;
+        } finally {
+          // An early daemon response may arrive before the file has been read.
+          if (!body.closed) await new Promise<void>((resolve) => { body.once('close', resolve); body.destroy(); });
         }
         await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
       }
     } finally {
-      release();
-      if (DockerClient.archiveUploads.get(endpoint) === pending) DockerClient.archiveUploads.delete(endpoint);
+      try {
+        if (stagingDir) await fs.promises.rm(stagingDir, { recursive: true, force: true });
+      } finally {
+        release();
+        if (DockerClient.archiveUploads.get(endpoint) === pending) DockerClient.archiveUploads.delete(endpoint);
+      }
     }
   }
 

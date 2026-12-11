@@ -9,6 +9,7 @@ import { extractTar, firstFile, packBuffer, packFiles } from '../src/workspace';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { Readable } from 'node:stream';
 
 const frame = (stream: 1 | 2, text: string) => {
   const body = Buffer.from(text);
@@ -18,13 +19,14 @@ const frame = (stream: 1 | 2, text: string) => {
   return Buffer.concat([head, body]);
 };
 
-const seen: { method: string; url: string; body: Buffer }[] = [];
+const seen: { method: string; url: string; body: Buffer; headers: http.IncomingHttpHeaders }[] = [];
 let server: http.Server;
 let docker: DockerClient;
 let activeArchiveUploads = 0;
 let maxActiveArchiveUploads = 0;
 let rejectConcurrentArchiveUploads = false;
 let transientArchiveFailures = 0;
+let earlyArchiveFailures = 0;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'azpl-docker-'));
 
 beforeAll(async () => {
@@ -36,12 +38,17 @@ beforeAll(async () => {
       maxActiveArchiveUploads = Math.max(maxActiveArchiveUploads, activeArchiveUploads);
       concurrentArchiveUpload = activeArchiveUploads > 1;
       res.once('finish', () => { activeArchiveUploads--; });
+      if (earlyArchiveFailures > 0) {
+        earlyArchiveFailures--;
+        req.resume();
+        return res.writeHead(499, { Connection: 'keep-alive' }).end();
+      }
     }
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const body = Buffer.concat(chunks);
     const url = new URL(req.url ?? '/', 'http://daemon');
-    seen.push({ method: req.method ?? '', url: req.url ?? '', body });
+    seen.push({ method: req.method ?? '', url: req.url ?? '', body, headers: req.headers });
     const json = (status: number, value: unknown) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
 
     if (url.pathname === '/_ping') return res.writeHead(200).end('OK');
@@ -118,6 +125,8 @@ describe('Docker Engine API client', () => {
     await docker.putArchive('c1', '/__w/1/s', () => packFiles([{ abs: script, rel: 'ci/run.sh' }, { abs: text, rel: 'notes.txt' }], true));
     const request = seen.find((r) => r.method === 'PUT')!;
     expect(request.url).toBe('/containers/c1/archive?path=%2F__w%2F1%2Fs');
+    expect(request.headers['content-length']).toBe(String(request.body.length));
+    expect(request.headers['transfer-encoding']).toBeUndefined();
 
     const out = path.join(tmp, 'unpacked');
     const { Readable } = await import('node:stream');
@@ -143,6 +152,42 @@ describe('Docker Engine API client', () => {
     }
     expect(maxActiveArchiveUploads).toBe(1);
     expect(seen.filter((request) => request.method === 'PUT')).toHaveLength(before + 3);
+  });
+
+  it('replays the completed archive unchanged when an upload is retried', async () => {
+    const before = seen.length;
+    let snapshots = 0;
+    transientArchiveFailures = 1;
+    try {
+      await docker.putArchive('c1', '/snapshot', () => packBuffer('snapshot.txt', `snapshot ${++snapshots}`));
+      const attempts = seen.slice(before).filter((request) => request.method === 'PUT');
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1].body).toEqual(attempts[0].body);
+      expect((await firstFile(Readable.from([attempts[1].body])))?.toString()).toBe('snapshot 1');
+    } finally {
+      transientArchiveFailures = 0;
+    }
+  });
+
+  it('reports archive generation errors before uploading and releases the queue', async () => {
+    const before = seen.filter((request) => request.method === 'PUT').length;
+    await expect(docker.putArchive('c1', '/broken', () => Readable.from((async function* () {
+      yield Buffer.from('partial archive');
+      throw new Error('archive source failed');
+    })()))).rejects.toThrow('archive source failed');
+    expect(seen.filter((request) => request.method === 'PUT')).toHaveLength(before);
+    await expect(docker.putArchive('c1', '/next', () => packBuffer('next.txt', 'next'))).resolves.toBeUndefined();
+  });
+
+  it('retries when the daemon rejects an archive before reading its body', async () => {
+    earlyArchiveFailures = 1;
+    try {
+      await expect(docker.putArchive('c1', '/early-response', () => packBuffer('large.bin', Buffer.alloc(8 * 1024 * 1024)))).resolves.toBeUndefined();
+    } finally {
+      earlyArchiveFailures = 0;
+    }
+    const request = seen.find((request) => request.url.includes('early-response'))!;
+    expect((await firstFile(Readable.from([request.body])))?.length).toBe(8 * 1024 * 1024);
   });
 
   it('serializes uploads from separate pipeline clients using the same daemon', async () => {

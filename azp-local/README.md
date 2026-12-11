@@ -77,6 +77,8 @@ azp-local runs                     past local runs
 
 Secrets for variable groups come from `AZP_SECRET_<NAME>` environment variables, a `--secrets` file kept outside the repository, or a prompt.
 
+Job container images can use runtime expressions and variables populated from dependency outputs. Missing or unresolved images fail the job before Docker starts. Azure registry service connection endpoints are not imported; pulls do not supply registry credentials.
+
 ## What is built, against the design
 
 | Design area | State |

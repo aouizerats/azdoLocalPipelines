@@ -329,7 +329,7 @@ class Builder {
           dependsOn: list(get(node, 'dependsOn')),
           condition: this.condition(node),
           pool: this.pool(get(node, 'pool') ?? inheritedPool, text),
-          container: this.containerRef(get(node, 'container'), text),
+          container: has(node, 'container') ? this.containerRef(get(node, 'container'), text, true) ?? { image: '' } : undefined,
           matrixLeg: leg,
           maxParallel: num(get(strategy, 'maxParallel')),
           services: this.services(get(node, 'services'), text),
@@ -373,15 +373,15 @@ class Builder {
     };
   }
 
-  private containerRef(node: PNode | undefined, text: (value: string) => string): ContainerSpec | undefined {
+  private containerRef(node: PNode | undefined, text: (value: string) => string, deferImage = false): ContainerSpec | undefined {
     if (node === undefined) return undefined;
     if (isPScalar(node)) {
       const ref = text(node.text);
-      if (!ref) return undefined;
-      return this.containers[ref] ?? { image: ref };
+      if (!ref && !deferImage) return undefined;
+      return this.containers[ref] ?? { image: deferImage ? node.text : ref };
     }
     const spec = this.containerSpec(node);
-    return spec ? { ...spec, image: text(spec.image) } : undefined;
+    return spec ? { ...spec, image: deferImage ? spec.image : text(spec.image) } : undefined;
   }
 
   private services(node: PNode | undefined, text: (value: string) => string): Record<string, ContainerSpec> {

@@ -14354,7 +14354,7 @@ var Builder = class {
           dependsOn: list(get(node, "dependsOn")),
           condition: this.condition(node),
           pool: this.pool(get(node, "pool") ?? inheritedPool, text2),
-          container: this.containerRef(get(node, "container"), text2),
+          container: has(node, "container") ? this.containerRef(get(node, "container"), text2, true) ?? { image: "" } : void 0,
           matrixLeg: leg,
           maxParallel: num(get(strategy, "maxParallel")),
           services: this.services(get(node, "services"), text2),
@@ -14395,15 +14395,15 @@ var Builder = class {
       options: getText(node, "options")
     };
   }
-  containerRef(node, text2) {
+  containerRef(node, text2, deferImage = false) {
     if (node === void 0) return void 0;
     if (isPScalar(node)) {
       const ref = text2(node.text);
-      if (!ref) return void 0;
-      return this.containers[ref] ?? { image: ref };
+      if (!ref && !deferImage) return void 0;
+      return this.containers[ref] ?? { image: deferImage ? node.text : ref };
     }
     const spec = this.containerSpec(node);
-    return spec ? { ...spec, image: text2(spec.image) } : void 0;
+    return spec ? { ...spec, image: deferImage ? spec.image : text2(spec.image) } : void 0;
   }
   services(node, text2) {
     const out = {};
@@ -21713,6 +21713,11 @@ var Semaphore = class {
 };
 var safe3 = (name) => name.replace(/[^A-Za-z0-9._-]/g, "_");
 var succeededSoFar = (status) => status === "Succeeded" || status === "SucceededWithIssues";
+function requireImage(image, label) {
+  if (!image.trim() || /\$\[|\$\(|\$\{\{/.test(image)) {
+    throw new Error(`${label} image is missing or unresolved. Check its variables and dependency outputs.`);
+  }
+}
 var LocalEngine = class {
   id = "local";
   settings;
@@ -21786,6 +21791,7 @@ var Run = class {
   }
   /** Makes sure an image is present: builds the built-in ones, pulls the rest. Concurrent jobs share one attempt. */
   ensureImage = async (image, log) => {
+    requireImage(image, "Container");
     const running = this.imageLocks.get(image);
     if (running) {
       log(`Waiting for image ${image}, which another job is preparing`);
@@ -21934,9 +21940,8 @@ var Run = class {
       await this.slots.acquire();
       try {
         if (this.state.canceled) return this.finishJob(job, "canceled", "The run was canceled before this job started.");
-        this.emit({ type: "job.started", jobId: job.id, image: describeTarget(target), at: Date.now() });
         const runner = new JobRunner(this, pj, stage);
-        const done = await runner.execute(target.kind === "host" ? void 0 : target.image);
+        const done = await runner.execute(target, bag, unknown);
         this.finishJob(job, done.result, done.message, done.outputs, done.shell);
       } finally {
         this.slots.release();
@@ -22109,10 +22114,30 @@ var JobRunner = class {
     this.status = next;
     this.bag.set("Agent.JobStatus", next);
   }
+  resolveImage(image, variables, unknownVariables) {
+    const context = {
+      named: {
+        variables: variablesContext(lookup2(variables, unknownVariables)),
+        ...jobContext(this.stage, this.job, this.run.state)
+      },
+      counter: this.run.settings.counter
+    };
+    let resolved;
+    try {
+      resolved = evalRuntimeValue(variables.expand(image), context);
+    } catch (err) {
+      if (!(err instanceof ExprError)) throw err;
+      throw new Error(`Job container image could not be resolved: ${err.message}`);
+    }
+    if (resolved instanceof Unknown) throw new Error(`Job container image could not be resolved: ${resolved.reason}.`);
+    const expanded = variables.expand(resolved);
+    requireImage(expanded, "Job container");
+    return expanded;
+  }
   async initialize(image) {
     const { run, job } = this;
     const settings = run.settings;
-    if (image) {
+    if (image !== void 0) {
       const docker = await run.docker();
       this.backend = new ContainerBackend({
         docker,
@@ -22139,13 +22164,18 @@ var JobRunner = class {
     this.log("__init", `Agent.OS ${this.backend.os} ${this.backend.arch}, sources at ${this.backend.paths.sources}`);
     for (const note of notes) this.issue("__init", "warning", note);
   }
-  async execute(image) {
+  async execute(target, variables, unknown) {
     const { run, job } = this;
-    run.emit({ type: "step.started", jobId: job.id, stepId: "__init", displayName: "Initialize job", at: Date.now() });
+    let initStarted = false;
     try {
+      const image = target.kind === "container" ? this.resolveImage(target.image, variables, unknown) : void 0;
+      run.emit({ type: "job.started", jobId: job.id, image: image ?? describeTarget(target), at: Date.now() });
+      run.emit({ type: "step.started", jobId: job.id, stepId: "__init", displayName: "Initialize job", at: Date.now() });
+      initStarted = true;
       await this.initialize(image);
       run.emit({ type: "step.finished", jobId: job.id, stepId: "__init", result: "succeeded", at: Date.now() });
     } catch (err) {
+      if (!initStarted) run.emit({ type: "step.started", jobId: job.id, stepId: "__init", displayName: "Initialize job", at: Date.now() });
       const message = err.message;
       this.issue("__init", "error", message);
       run.emit({ type: "step.finished", jobId: job.id, stepId: "__init", result: "failed", message: message.split(/\r?\n/)[0], at: Date.now() });
@@ -23590,6 +23620,15 @@ var RunController = class {
 // packages/vscode/src/tree.ts
 var path24 = __toESM(require("node:path"));
 var vscode6 = __toESM(require("vscode"));
+
+// packages/vscode/src/imageLabel.ts
+function imageLabel(reference) {
+  if (/\$\[|\$\(|\$\{\{/.test(reference)) return "Image pending";
+  const image = reference.split("@")[0];
+  return image.slice(image.lastIndexOf("/") + 1).split(":")[0];
+}
+
+// packages/vscode/src/tree.ts
 function stateIcon(state) {
   switch (state) {
     case "running":
@@ -23696,8 +23735,9 @@ Judged before the run: ${stage.preview}` : void 0;
         item.contextValue = state?.container ? "jobKept" : "job";
         item.iconPath = state ? stateIcon(state.state) : new vscode6.ThemeIcon(job.kind === "deployment" ? "cloud-upload" : "server-process");
         const took = state?.startedAt && state.finishedAt ? formatDuration(state.finishedAt - state.startedAt) : "";
-        item.description = [state ? state.reused ? "reused" : resultLabel(state.state) : job.targetLabel, took, job.tiers[3] ? `${job.tiers[3]}\xD7 tier 3` : ""].filter(Boolean).join(" \xB7 ");
-        const lines = [`**${job.displayName}**`, `Pool \`${job.pool}\` \u2192 ${job.targetLabel}`];
+        const targetLabel = imageLabel(state?.image ?? job.targetLabel);
+        item.description = [state ? state.reused ? "reused" : resultLabel(state.state) : targetLabel, took, job.tiers[3] ? `${job.tiers[3]}\xD7 tier 3` : ""].filter(Boolean).join(" \xB7 ");
+        const lines = [`**${job.displayName}**`, `Pool \`${job.pool}\` \u2192 ${targetLabel}`];
         if (job.target.kind === "unsupported") lines.push(`\u26A0 ${job.target.reason}`);
         if (job.target.kind === "host") lines.push(`\u26A0 ${job.target.note}`);
         if (job.condition) lines.push(`Condition: \`${job.condition}\` \u2192 ${job.preview}`);

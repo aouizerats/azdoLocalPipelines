@@ -4,7 +4,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   RunStore,
   RunView,
@@ -18,7 +18,7 @@ import {
   type RunEvent,
   type Selection,
 } from '@azp-local/core';
-import { LocalEngine } from '../src';
+import { DockerClient, LocalEngine, parseDockerHost } from '../src';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'azpl-engine-'));
 const workspace = path.join(tmp, 'repo');
@@ -141,6 +141,7 @@ steps:
       MAPPED: $(greeting) world
 `);
     expect(out.result).toBe('succeeded');
+    expect(out.events).toContainEqual(expect.objectContaining({ type: 'job.started', jobId: '__default.Job', image: 'host (not isolated)' }));
     expect(steps(out, '__default.Job')).toEqual({ __init: 'succeeded', checkout: 'succeeded', step1: 'succeeded', step2: 'succeeded', step3: 'succeeded', step4: 'succeeded' });
     expect(fs.existsSync(path.join(workspace, '.env'))).toBe(true); // the working tree is untouched
   });
@@ -703,5 +704,176 @@ steps:
     expect(steps(declined, '__default.Job')).toMatchObject({ maybe: 'skipped' });
     const accepted = await run(yaml, { confirm: true });
     expect(steps(accepted, '__default.Job')).toMatchObject({ maybe: 'succeeded' });
+  });
+});
+
+describe('job container images', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function mockDocker() {
+    const docker = new DockerClient(parseDockerHost('tcp://127.0.0.1:2375'));
+    const connect = vi.spyOn(DockerClient, 'connect').mockResolvedValue(docker);
+    const imageInfo = vi.spyOn(docker, 'imageInfo').mockResolvedValue({ Id: 'image-id', Size: 1 });
+    const create = vi.spyOn(docker, 'createContainer').mockResolvedValue('container-id');
+    vi.spyOn(docker, 'startContainer').mockResolvedValue();
+    vi.spyOn(docker, 'run').mockResolvedValue({ code: 0, stdout: 'PATH=/bin\nARCH=x86_64\nBASH=/bin/bash\n', stderr: '' });
+    vi.spyOn(docker, 'removeContainer').mockResolvedValue();
+    vi.spyOn(docker, 'createNetwork').mockResolvedValue('network-id');
+    vi.spyOn(docker, 'removeNetwork').mockResolvedValue();
+    return { connect, imageInfo, create };
+  }
+
+  it('resolves cross-stage outputs before preparing containers', async () => {
+    const docker = mockDocker();
+    const out = await run(`
+variables:
+  BUILDER_IMAGE: obsolete/image:tag
+stages:
+  - stage: Prepare
+    jobs:
+      - job: SelectBuilder
+        pool: testpool
+        steps:
+          - checkout: none
+          - script: ${say('##vso[task.setvariable variable=IMAGE;isOutput=true]example/image:tag')}
+            name: Pick
+  - stage: Build
+    dependsOn: Prepare
+    variables:
+      BUILDER_IMAGE: $[ stageDependencies.Prepare.SelectBuilder.outputs['Pick.IMAGE'] ]
+    jobs:
+      - job: Backend
+        container:
+          image: $[ variables['BUILDER_IMAGE'] ]
+          endpoint: "NG Docker"
+        steps:
+          - checkout: none
+      - job: Macro
+        container: $(BUILDER_IMAGE)
+        steps:
+          - checkout: none
+      - job: Direct
+        container: $[ stageDependencies.Prepare.SelectBuilder.outputs['Pick.IMAGE'] ]
+        steps:
+          - checkout: none
+      - job: MappingMacro
+        container:
+          image: $(BUILDER_IMAGE)
+        steps:
+          - checkout: none
+`);
+    expect(out.result).toBe('succeeded');
+    expect(docker.create).toHaveBeenCalledTimes(4);
+    expect(docker.create.mock.calls.map(([config]) => config.image)).toEqual(Array(4).fill('example/image:tag'));
+    expect(docker.imageInfo.mock.calls.map(([image]) => image)).toEqual(['example/image:tag']);
+    for (const name of ['Backend', 'Macro', 'Direct', 'MappingMacro']) {
+      const jobId = `Build.${name}`;
+      const started = out.events.findIndex((event) => event.type === 'job.started' && event.jobId === jobId);
+      const initialized = out.events.findIndex((event) => event.type === 'step.started' && event.jobId === jobId && event.stepId === '__init');
+      expect(out.events[started]).toMatchObject({ type: 'job.started', jobId, image: 'example/image:tag' });
+      expect(started).toBeGreaterThan(out.events.findIndex((event) => event.type === 'job.finished' && event.jobId === 'Prepare.SelectBuilder'));
+      expect(initialized).toBeGreaterThan(started);
+      expect(out.view.job(jobId).image).toBe('example/image:tag');
+    }
+  });
+
+  it('keeps static job container images unchanged', async () => {
+    const docker = mockDocker();
+    const out = await run(`
+resources:
+  containers:
+    - container: builder
+      image: registry.example.com/team/alias:tag
+      env:
+        FROM_RESOURCE: yes
+variables:
+  alias: builder
+jobs:
+  - job: Backend
+    container:
+      image: registry.example.com/team/image:tag
+      endpoint: "NG Docker"
+    steps:
+      - checkout: none
+  - job: Alias
+    container: $(alias)
+    steps:
+      - checkout: none
+`);
+    expect(out.result).toBe('succeeded');
+    expect(docker.create).toHaveBeenCalledWith(expect.objectContaining({ image: 'registry.example.com/team/image:tag' }));
+    expect(docker.create).toHaveBeenCalledWith(expect.objectContaining({
+      image: 'registry.example.com/team/alias:tag', env: { FROM_RESOURCE: 'yes' },
+    }));
+    expect(out.events).toContainEqual(expect.objectContaining({ type: 'job.started', jobId: '__default.Backend', image: 'registry.example.com/team/image:tag' }));
+    expect(out.events).toContainEqual(expect.objectContaining({ type: 'job.started', jobId: '__default.Alias', image: 'registry.example.com/team/alias:tag' }));
+  });
+
+  it.each([
+    ["$[ variables['BUILDER_IMAGE'] ]", 'missing output'],
+    ["$[ stageDependencies.Prepare.SelectBuilder.outputs['Pick.IMAGE'] ]", 'direct missing output'],
+    ['$(NOT_SUPPLIED)', 'missing macro'],
+    ["prefix-$[ variables['BUILDER_IMAGE'] ]", 'embedded expression'],
+    ['', 'empty image'],
+  ])('fails before Docker for a %s image (%s)', async (image) => {
+    const docker = mockDocker();
+    const out = await run(`
+stages:
+  - stage: Prepare
+    jobs:
+      - job: SelectBuilder
+        pool: testpool
+        steps:
+          - checkout: none
+  - stage: Build
+    dependsOn: Prepare
+    variables:
+      BUILDER_IMAGE: $[ stageDependencies.Prepare.SelectBuilder.outputs['Pick.IMAGE'] ]
+    jobs:
+      - job: Backend
+        container:
+          image: "${image}"
+          endpoint: "NG Docker"
+        steps:
+          - checkout: none
+`);
+    expect(out.result).toBe('failed');
+    expect(out.view.job('Build.Backend').state).toBe('failed');
+    expect(out.logs('Build.Backend', '__init')).toContain('Job container image is missing or unresolved');
+    expect(out.events.some((event) => event.type === 'job.started' && event.jobId === 'Build.Backend')).toBe(false);
+    expect(docker.connect).not.toHaveBeenCalled();
+    expect(docker.create).not.toHaveBeenCalled();
+  });
+
+  it('reports an invalid image expression without emitting a startup event', async () => {
+    const docker = mockDocker();
+    const out = await run(`
+jobs:
+  - job: Backend
+    container: "$[ variables[ ] ]"
+    steps:
+      - checkout: none
+`);
+    expect(out.result).toBe('failed');
+    expect(out.logs('__default.Backend', '__init')).toContain('Job container image could not be resolved');
+    expect(out.events.some((event) => event.type === 'job.started' && event.jobId === '__default.Backend')).toBe(false);
+    expect(docker.connect).not.toHaveBeenCalled();
+  });
+
+  it('does not send an unresolved service image to Docker', async () => {
+    const docker = mockDocker();
+    const out = await run(`
+jobs:
+  - job: Backend
+    container: example/image:tag
+    services:
+      database: $(MISSING_SERVICE_IMAGE)
+    steps:
+      - checkout: none
+`);
+    expect(out.result).toBe('failed');
+    expect(out.logs('__default.Backend', '__init')).toContain('Container image is missing or unresolved');
+    expect(docker.imageInfo.mock.calls.map(([image]) => image)).toEqual(['example/image:tag']);
+    expect(docker.create).not.toHaveBeenCalled();
   });
 });

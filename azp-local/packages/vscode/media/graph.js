@@ -1,5 +1,12 @@
 "use strict";
 (() => {
+  // packages/vscode/src/imageLabel.ts
+  function imageLabel(reference) {
+    if (/\$\[|\$\(|\$\{\{/.test(reference)) return "Image pending";
+    const image = reference.split("@")[0];
+    return image.slice(image.lastIndexOf("/") + 1).split(":")[0];
+  }
+
   // packages/vscode/src/webview/graph.ts
   var vscode = acquireVsCodeApi();
   var app = document.getElementById("app");
@@ -215,9 +222,9 @@ Judged from what is known before the run: ${preview === "depends" ? "decided dur
     });
     toggle.setAttribute("aria-expanded", String(open));
     const text = el("span", "job-text");
-    const image = job.targetLabel.replace(/^azp-local\/agent-/, "");
-    const target = el("span", "job-target", `${job.pool} \u2192 ${image} \xB7 ${plural(job.steps.length, "step")}`);
-    target.title = `${job.pool} \u2192 ${job.targetLabel}`;
+    const targetLabel = imageLabel(snap?.image ?? job.targetLabel);
+    const target = el("span", "job-target", `${job.pool} \u2192 ${targetLabel} \xB7 ${plural(job.steps.length, "step")}`);
+    target.title = `${job.pool} \u2192 ${targetLabel}`;
     if (job.target.kind === "unsupported") target.title = job.target.reason;
     if (job.target.kind === "host") target.title = job.target.note;
     text.append(el("span", "job-name", asLeg ? job.leg ?? job.displayName : job.displayName), target);

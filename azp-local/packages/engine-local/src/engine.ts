@@ -24,6 +24,7 @@ import {
   type EvalContext,
   type Job,
   type JobResult,
+  type JobTarget,
   type PlannedJob,
   type RunEvent,
   type RunHandle,
@@ -100,6 +101,12 @@ class Semaphore {
 
 const safe = (name: string) => name.replace(/[^A-Za-z0-9._-]/g, '_');
 const succeededSoFar = (status: Status) => status === 'Succeeded' || status === 'SucceededWithIssues';
+
+function requireImage(image: string, label: string): void {
+  if (!image.trim() || /\$\[|\$\(|\$\{\{/.test(image)) {
+    throw new Error(`${label} image is missing or unresolved. Check its variables and dependency outputs.`);
+  }
+}
 
 export class LocalEngine implements Engine {
   readonly id = 'local';
@@ -182,6 +189,7 @@ class Run {
 
   /** Makes sure an image is present: builds the built-in ones, pulls the rest. Concurrent jobs share one attempt. */
   ensureImage = async (image: string, log: (line: string) => void): Promise<void> => {
+    requireImage(image, 'Container');
     const running = this.imageLocks.get(image);
     if (running) {
       log(`Waiting for image ${image}, which another job is preparing`);
@@ -341,9 +349,8 @@ class Run {
       await this.slots.acquire();
       try {
         if (this.state.canceled) return this.finishJob(job, 'canceled', 'The run was canceled before this job started.');
-        this.emit({ type: 'job.started', jobId: job.id, image: describeTarget(target), at: Date.now() });
         const runner = new JobRunner(this, pj, stage);
-        const done = await runner.execute(target.kind === 'host' ? undefined : target.image);
+        const done = await runner.execute(target, bag, unknown);
         this.finishJob(job, done.result, done.message, done.outputs, done.shell);
       } finally {
         this.slots.release();
@@ -534,10 +541,31 @@ class JobRunner {
     this.bag.set('Agent.JobStatus', next);
   }
 
+  private resolveImage(image: string, variables: VariableBag, unknownVariables: Unknown | Set<string>): string {
+    const context: EvalContext = {
+      named: {
+        variables: variablesContext(lookup(variables, unknownVariables)),
+        ...jobContext(this.stage, this.job, this.run.state),
+      },
+      counter: this.run.settings.counter,
+    };
+    let resolved: string | Unknown;
+    try {
+      resolved = evalRuntimeValue(variables.expand(image), context);
+    } catch (err) {
+      if (!(err instanceof ExprError)) throw err;
+      throw new Error(`Job container image could not be resolved: ${err.message}`);
+    }
+    if (resolved instanceof Unknown) throw new Error(`Job container image could not be resolved: ${resolved.reason}.`);
+    const expanded = variables.expand(resolved);
+    requireImage(expanded, 'Job container');
+    return expanded;
+  }
+
   private async initialize(image: string | undefined): Promise<void> {
     const { run, job } = this;
     const settings = run.settings;
-    if (image) {
+    if (image !== undefined) {
       const docker = await run.docker();
       this.backend = new ContainerBackend({
         docker,
@@ -565,13 +593,18 @@ class JobRunner {
     for (const note of notes) this.issue('__init', 'warning', note);
   }
 
-  async execute(image: string | undefined): Promise<{ result: JobResult; message?: string; outputs: Record<string, string>; shell?: string }> {
+  async execute(target: Exclude<JobTarget, { kind: 'unsupported' }>, variables: VariableBag, unknown: Unknown | Set<string>): Promise<{ result: JobResult; message?: string; outputs: Record<string, string>; shell?: string }> {
     const { run, job } = this;
-    run.emit({ type: 'step.started', jobId: job.id, stepId: '__init', displayName: 'Initialize job', at: Date.now() });
+    let initStarted = false;
     try {
+      const image = target.kind === 'container' ? this.resolveImage(target.image, variables, unknown) : undefined;
+      run.emit({ type: 'job.started', jobId: job.id, image: image ?? describeTarget(target), at: Date.now() });
+      run.emit({ type: 'step.started', jobId: job.id, stepId: '__init', displayName: 'Initialize job', at: Date.now() });
+      initStarted = true;
       await this.initialize(image);
       run.emit({ type: 'step.finished', jobId: job.id, stepId: '__init', result: 'succeeded', at: Date.now() });
     } catch (err) {
+      if (!initStarted) run.emit({ type: 'step.started', jobId: job.id, stepId: '__init', displayName: 'Initialize job', at: Date.now() });
       const message = (err as Error).message;
       this.issue('__init', 'error', message);
       run.emit({ type: 'step.finished', jobId: job.id, stepId: '__init', result: 'failed', message: message.split(/\r?\n/)[0], at: Date.now() });

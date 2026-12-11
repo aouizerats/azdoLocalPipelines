@@ -16,6 +16,8 @@ It complements Microsoft's [Azure Pipelines](https://marketplace.visualstudio.co
 | **In the editor** | *Run pipeline / stage / job* and *Show in graph* above stages and jobs. Expansion errors and failed steps as diagnostics. |
 | **Testing view** | JUnit results published by a step appear as test results, linked to source. |
 
+Job image labels and tooltips show only the image name, without registry, repository path, tag or digest. Runtime-selected images show "Image pending" until the job starts, then switch to the resolved image name. Execution and logs retain the full image reference.
+
 ## Commands
 
 All under **Pipelines (local)** in the Command Palette:

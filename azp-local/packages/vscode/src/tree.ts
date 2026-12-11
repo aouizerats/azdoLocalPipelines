@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import { formatDuration, resultLabel, type GraphJob, type GraphStage, type GraphStep, type JobState, type RunMeta, type StepState } from '@azp-local/core';
 import { samePath, type FolderState, type PipelineEntry, type WorkspaceModel } from './model';
 import type { RunController } from './runs';
+import { imageLabel } from './imageLabel';
 
 export type PipelineNode =
   | { kind: 'repository'; folder: FolderState }
@@ -122,8 +123,9 @@ export class PipelinesTree implements vscode.TreeDataProvider<PipelineNode> {
         item.contextValue = state?.container ? 'jobKept' : 'job';
         item.iconPath = state ? stateIcon(state.state) : new vscode.ThemeIcon(job.kind === 'deployment' ? 'cloud-upload' : 'server-process');
         const took = state?.startedAt && state.finishedAt ? formatDuration(state.finishedAt - state.startedAt) : '';
-        item.description = [state ? (state.reused ? 'reused' : resultLabel(state.state)) : job.targetLabel, took, job.tiers[3] ? `${job.tiers[3]}× tier 3` : ''].filter(Boolean).join(' · ');
-        const lines = [`**${job.displayName}**`, `Pool \`${job.pool}\` → ${job.targetLabel}`];
+        const targetLabel = imageLabel(state?.image ?? job.targetLabel);
+        item.description = [state ? (state.reused ? 'reused' : resultLabel(state.state)) : targetLabel, took, job.tiers[3] ? `${job.tiers[3]}× tier 3` : ''].filter(Boolean).join(' · ');
+        const lines = [`**${job.displayName}**`, `Pool \`${job.pool}\` → ${targetLabel}`];
         if (job.target.kind === 'unsupported') lines.push(`⚠ ${job.target.reason}`);
         if (job.target.kind === 'host') lines.push(`⚠ ${job.target.note}`);
         if (job.condition) lines.push(`Condition: \`${job.condition}\` → ${job.preview}`);

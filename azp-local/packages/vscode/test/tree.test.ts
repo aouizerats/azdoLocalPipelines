@@ -95,6 +95,33 @@ describe('PipelinesTree', () => {
     }
   });
 
+  it.each(['pending', 'running', 'succeeded'] as const)('shows the runtime image when available for a %s job', (state) => {
+    const root = path.resolve('workspace');
+    const folder = { root, name: 'workspace', pipelines: new Map() } as FolderState;
+    const file = path.join(root, 'pipeline.yml');
+    const expression = "$[ variables['BACKEND_BUILDER_IMAGE'] ]";
+    const readFile = (requested: string) => requested === file ? `jobs:\n- job: Backend\n  container:\n    image: ${expression}\n  steps:\n  - script: echo build\n` : undefined;
+    const config = loadConfig(root, readFile);
+    const loaded = loadPipeline(file, { workspaceRoot: root, readFile, config });
+    const entry = { folder, file, loaded, graph: buildGraph(loaded.pipeline, loaded.staticVariables, config) };
+    const job = entry.graph.stages[0].jobs[0];
+    const view = new RunView([{ jobId: job.id, action: 'run' }]);
+    if (state !== 'pending') view.apply({ type: 'job.started', jobId: job.id, image: 'example/backend:tag', at: 1 });
+    if (state === 'succeeded') view.apply({ type: 'job.finished', jobId: job.id, result: state, at: 2 });
+    const tree = new PipelinesTree(
+      { folders: [folder], onDidChange: () => ({ dispose() {} }) },
+      { onDidChange: () => ({ dispose() {} }), latestFor: () => ({
+        folder, pipeline: loaded.pipeline, runId: 'run-1', live: state !== 'succeeded', view, logs: new Map(), selection: 'pipeline',
+      }) },
+    );
+    const node = tree.getChildren({ kind: 'pipeline', entry })[0];
+    expect(tree.getTreeItem(node).tooltip).toMatchObject({
+      value: expect.stringContaining(state === 'pending' ? 'Image pending' : '→ backend'),
+    });
+    expect(tree.getTreeItem(node).tooltip).toMatchObject({ value: expect.not.stringContaining(expression) });
+    if (state !== 'pending') expect(tree.getTreeItem(node).tooltip).toMatchObject({ value: expect.not.stringContaining('example/backend:tag') });
+  });
+
   describe('HistoryTree', () => {
     it('identifies each run by workspace folder and retains its pipeline and actions', () => {
       const roots = [path.resolve('first'), path.resolve('second')];

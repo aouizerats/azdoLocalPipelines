@@ -4,6 +4,7 @@
 // textContent, so nothing from a pipeline or a log is ever parsed as HTML.
 import type { GraphJob, GraphModel, GraphStage, GraphStep, Selection } from '@azp-local/core';
 import type { FromWebview, JobSnapshot, Problem, RunSnapshot, StepSnapshot, ToWebview } from './protocol';
+import { imageLabel } from '../imageLabel';
 
 declare function acquireVsCodeApi(): { postMessage(message: FromWebview): void; getState(): unknown; setState(state: unknown): void };
 
@@ -261,9 +262,9 @@ function renderJob(stage: GraphStage, job: GraphJob, asLeg: boolean): HTMLElemen
   });
   toggle.setAttribute('aria-expanded', String(open));
   const text = el('span', 'job-text');
-  const image = job.targetLabel.replace(/^azp-local\/agent-/, '');
-  const target = el('span', 'job-target', `${job.pool} → ${image} · ${plural(job.steps.length, 'step')}`);
-  target.title = `${job.pool} → ${job.targetLabel}`;
+  const targetLabel = imageLabel(snap?.image ?? job.targetLabel);
+  const target = el('span', 'job-target', `${job.pool} → ${targetLabel} · ${plural(job.steps.length, 'step')}`);
+  target.title = `${job.pool} → ${targetLabel}`;
   if (job.target.kind === 'unsupported') target.title = job.target.reason;
   if (job.target.kind === 'host') target.title = job.target.note;
   text.append(el('span', 'job-name', asLeg ? (job.leg ?? job.displayName) : job.displayName), target);

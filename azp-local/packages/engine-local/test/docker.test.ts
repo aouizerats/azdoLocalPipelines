@@ -27,6 +27,10 @@ let maxActiveArchiveUploads = 0;
 let rejectConcurrentArchiveUploads = false;
 let transientArchiveFailures = 0;
 let earlyArchiveFailures = 0;
+let disconnectedArchiveUploads = 0;
+let disconnectedArchiveResponses = 0;
+let archiveStatus = 200;
+let disconnectedExecRequests = 0;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'azpl-docker-'));
 
 beforeAll(async () => {
@@ -37,7 +41,12 @@ beforeAll(async () => {
       activeArchiveUploads++;
       maxActiveArchiveUploads = Math.max(maxActiveArchiveUploads, activeArchiveUploads);
       concurrentArchiveUpload = activeArchiveUploads > 1;
-      res.once('finish', () => { activeArchiveUploads--; });
+      res.once('close', () => { activeArchiveUploads--; });
+      if (disconnectedArchiveUploads > 0) {
+        disconnectedArchiveUploads--;
+        req.socket.destroy();
+        return;
+      }
       if (earlyArchiveFailures > 0) {
         earlyArchiveFailures--;
         req.resume();
@@ -52,7 +61,14 @@ beforeAll(async () => {
     const json = (status: number, value: unknown) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
 
     if (url.pathname === '/_ping') return res.writeHead(200).end('OK');
-    if (url.pathname === '/containers/c1/exec') return json(201, { Id: 'e1' });
+    if (url.pathname === '/containers/c1/exec') {
+      if (disconnectedExecRequests > 0) {
+        disconnectedExecRequests--;
+        req.socket.destroy();
+        return;
+      }
+      return json(201, { Id: 'e1' });
+    }
     if (url.pathname === '/exec/e1/start') {
       res.writeHead(200, { 'Content-Type': 'application/vnd.docker.multiplexed-stream' });
       // Frames do not line up with network chunks: split one in the middle of its header.
@@ -65,6 +81,11 @@ beforeAll(async () => {
     }
     if (url.pathname === '/exec/e1/json') return json(200, { ExitCode: 3 });
     if (archiveUpload) {
+      if (disconnectedArchiveResponses > 0) {
+        disconnectedArchiveResponses--;
+        req.socket.destroy();
+        return;
+      }
       if (rejectConcurrentArchiveUploads) await new Promise((resolve) => setTimeout(resolve, 20));
       if (transientArchiveFailures > 0) {
         transientArchiveFailures--;
@@ -73,7 +94,7 @@ beforeAll(async () => {
       if (rejectConcurrentArchiveUploads && concurrentArchiveUpload) {
         return json(499, { message: 'concurrent archive upload interrupted' });
       }
-      return res.writeHead(200).end();
+      return res.writeHead(archiveStatus).end();
     }
     if (url.pathname === '/containers/c1/archive' && req.method === 'GET') {
       if (url.searchParams.get('path') === '/missing') return json(404, { message: 'Could not find the file /missing in container c1' });
@@ -173,7 +194,7 @@ describe('Docker Engine API client', () => {
     const before = seen.filter((request) => request.method === 'PUT').length;
     await expect(docker.putArchive('c1', '/broken', () => Readable.from((async function* () {
       yield Buffer.from('partial archive');
-      throw new Error('archive source failed');
+      throw Object.assign(new Error('archive source failed'), { code: 'EPIPE' });
     })()))).rejects.toThrow('archive source failed');
     expect(seen.filter((request) => request.method === 'PUT')).toHaveLength(before);
     await expect(docker.putArchive('c1', '/next', () => packBuffer('next.txt', 'next'))).resolves.toBeUndefined();
@@ -188,6 +209,71 @@ describe('Docker Engine API client', () => {
     }
     const request = seen.find((request) => request.url.includes('early-response'))!;
     expect((await firstFile(Readable.from([request.body])))?.length).toBe(8 * 1024 * 1024);
+  });
+
+  it('replays an archive when Docker closes the upload connection', async () => {
+    disconnectedArchiveUploads = 1;
+    try {
+      await expect(docker.putArchive('c1', '/disconnected', () => packBuffer('script.sh', 'echo hello'))).resolves.toBeUndefined();
+      const request = seen.find((request) => request.url.includes('disconnected'))!;
+      expect((await firstFile(Readable.from([request.body])))?.toString()).toBe('echo hello');
+    } finally {
+      disconnectedArchiveUploads = 0;
+    }
+  });
+
+  it('replays identical bytes when Docker disconnects after receiving the archive', async () => {
+    const before = seen.length;
+    let snapshots = 0;
+    disconnectedArchiveResponses = 1;
+    try {
+      await docker.putArchive('c1', '/lost-response', () => packBuffer('script.sh', `echo snapshot-${++snapshots}`));
+      const attempts = seen.slice(before).filter((request) => request.method === 'PUT');
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1].body).toEqual(attempts[0].body);
+      expect((await firstFile(Readable.from([attempts[1].body])))?.toString()).toBe('echo snapshot-1');
+    } finally {
+      disconnectedArchiveResponses = 0;
+    }
+  });
+
+  it('bounds disconnected upload retries and releases the shared queue on failure', async () => {
+    disconnectedArchiveUploads = 3;
+    try {
+      await expect(docker.putArchive('c1', '/disconnect-always', () => packBuffer('script.sh', 'echo hello'))).rejects.toMatchObject({
+        message: expect.stringMatching(/Docker PUT \/containers\/c1\/archive: .* after 3 archive upload attempt\(s\)\./),
+        code: expect.stringMatching(/^(EPIPE|ECONNRESET)$/),
+      });
+      expect(disconnectedArchiveUploads).toBe(0);
+      await expect(new DockerClient({ ...docker.endpoint }).putArchive('c2', '/after-disconnect', () => packBuffer('next.txt', 'next'))).resolves.toBeUndefined();
+    } finally {
+      disconnectedArchiveUploads = 0;
+    }
+  });
+
+  it('does not retry a permanent archive error', async () => {
+    const before = seen.length;
+    archiveStatus = 403;
+    try {
+      await expect(docker.putArchive('c1', '/forbidden', () => packBuffer('script.sh', 'echo hello'))).rejects.toMatchObject({ status: 403 });
+      expect(seen.slice(before).filter((request) => request.method === 'PUT')).toHaveLength(1);
+    } finally {
+      archiveStatus = 200;
+    }
+  });
+
+  it('reports the request and does not retry a disconnected exec', async () => {
+    const before = seen.length;
+    disconnectedExecRequests = 1;
+    try {
+      await expect(docker.run('c1', ['echo', 'hello'])).rejects.toMatchObject({
+        message: expect.stringContaining('Docker POST /containers/c1/exec:'),
+        code: 'ECONNRESET',
+      });
+      expect(seen.slice(before).filter((request) => request.url === '/containers/c1/exec')).toHaveLength(1);
+    } finally {
+      disconnectedExecRequests = 0;
+    }
   });
 
   it('serializes uploads from separate pipeline clients using the same daemon', async () => {

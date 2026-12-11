@@ -13,6 +13,7 @@ export class DockerError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -129,7 +130,7 @@ export class DockerClient {
           resolve(res);
         },
       );
-      req.on('error', (err) => reject(new DockerError(err.message)));
+      req.on('error', (err: NodeJS.ErrnoException) => reject(new DockerError(`Docker ${method} ${apiPath}: ${err.message}`, undefined, err.code)));
       if (opts.timeoutMs) req.setTimeout(opts.timeoutMs, () => req.destroy(new Error('timed out')));
       if (payload) req.end(payload);
       else if (opts.body) {
@@ -372,12 +373,16 @@ export class DockerClient {
           const text = await DockerClient.text(res);
           const status = res.statusCode ?? 500;
           if (status < 400) return;
-          const error = DockerClient.error(text, status);
-          if (status !== 499 || attempt === 2) {
-            if (status === 499) {
-              throw new DockerError(`${error.message} after ${attempt + 1} archive upload attempt(s).`, status);
-            }
-            throw error;
+          throw DockerClient.error(text, status);
+        } catch (error) {
+          const status = error instanceof DockerError ? error.status : undefined;
+          const code = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+          // Replaying the staged archive overwrites the same files. Never apply
+          // these retries to exec/start requests, which could run a command twice.
+          if (status !== 499 && code !== 'EPIPE' && code !== 'ECONNRESET') throw error;
+          if (attempt === 2) {
+            const message = error instanceof Error ? error.message : String(error);
+            throw new DockerError(`${message} after ${attempt + 1} archive upload attempt(s).`, status, code);
           }
         } finally {
           // An early daemon response may arrive before the file has been read.

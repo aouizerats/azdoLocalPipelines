@@ -77,7 +77,7 @@ azp-local runs                     past local runs
 
 Pass multiple pipeline files to one `run` command to run different pipelines concurrently. `--max-parallel <n>` caps active jobs across all pipelines and within each pipeline (default 2). A pipeline file can only have one active run at a time; stage/job/step selection and `--rerun-failed` apply to one pipeline.
 
-Docker archive uploads (including checkout copies) are serialized per daemon endpoint across pipeline runs in the same process. Each archive is staged in a temporary file before uploading with an exact content length, and HTTP 499 retries replay the same bytes rather than rebuilding from a changing workspace. Temporary files are removed after success or failure. Other job operations remain concurrent; separate CLI processes or VS Code windows do not share this queue.
+Docker archive uploads (including checkout copies and script files) are serialized per daemon endpoint across pipeline runs in the same process. Each archive is staged in a temporary file before uploading with an exact content length. HTTP 499 responses and broken upload connections (`EPIPE`, `ECONNRESET`) are retried up to three total attempts, replaying the same bytes rather than rebuilding from a changing workspace. Commands are not retried on connection failures, since they may already have started. Temporary files are removed after success or failure. Other job operations remain concurrent; separate CLI processes or VS Code windows do not share this queue.
 
 Secrets for variable groups come from `AZP_SECRET_<NAME>` environment variables, a `--secrets` file kept outside the repository, or a prompt.
 

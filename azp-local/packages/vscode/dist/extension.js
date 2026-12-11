@@ -16318,11 +16318,13 @@ var os2 = __toESM(require("node:os"), 1);
 var path11 = __toESM(require("node:path"), 1);
 var import_promises3 = require("node:stream/promises");
 var DockerError = class extends Error {
-  constructor(message, status) {
+  constructor(message, status, code) {
     super(message);
     this.status = status;
+    this.code = code;
   }
   status;
+  code;
 };
 function parseDockerHost(value) {
   if (value.startsWith("npipe://")) {
@@ -16401,7 +16403,7 @@ var DockerClient = class _DockerClient {
           resolve12(res);
         }
       );
-      req.on("error", (err) => reject(new DockerError(err.message)));
+      req.on("error", (err) => reject(new DockerError(`Docker ${method} ${apiPath}: ${err.message}`, void 0, err.code)));
       if (opts.timeoutMs) req.setTimeout(opts.timeoutMs, () => req.destroy(new Error("timed out")));
       if (payload) req.end(payload);
       else if (opts.body) {
@@ -16615,12 +16617,14 @@ var DockerClient = class _DockerClient {
           const text2 = await _DockerClient.text(res);
           const status = res.statusCode ?? 500;
           if (status < 400) return;
-          const error = _DockerClient.error(text2, status);
-          if (status !== 499 || attempt === 2) {
-            if (status === 499) {
-              throw new DockerError(`${error.message} after ${attempt + 1} archive upload attempt(s).`, status);
-            }
-            throw error;
+          throw _DockerClient.error(text2, status);
+        } catch (error) {
+          const status = error instanceof DockerError ? error.status : void 0;
+          const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : void 0;
+          if (status !== 499 && code !== "EPIPE" && code !== "ECONNRESET") throw error;
+          if (attempt === 2) {
+            const message = error instanceof Error ? error.message : String(error);
+            throw new DockerError(`${message} after ${attempt + 1} archive upload attempt(s).`, status, code);
           }
         } finally {
           if (!body.closed) await new Promise((resolve12) => {

@@ -4,7 +4,7 @@
 // so the graph works on a machine without it (D10).
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { analysePipelines, renderFindings, selectByName, toYamlText, type ParameterDecl, type Selection, type SourceRef } from '@azp-local/core';
+import { analysePipelines, renderFindings, toYamlText, type ParameterDecl, type Selection, type SourceRef } from '@azp-local/core';
 import { checkDocker } from '@azp-local/engine-local';
 import { Diagnostics, PipelineLenses } from './editor';
 import { GraphPanels } from './graphPanel';
@@ -12,6 +12,7 @@ import { LOG_SCHEME, LogProvider } from './logs';
 import { WorkspaceModel, findJob, findStep, reveal, samePath, templateUse, type PipelineEntry } from './model';
 import { RunController, type ShownRun } from './runs';
 import { HistoryTree, PipelinesTree, type PipelineNode, type RunNode } from './tree';
+import { createPipelineTask } from './tasks';
 
 const EXPANDED_SCHEME = 'azp-expanded';
 const COMPANION = 'ms-azure-devops.azure-pipelines';
@@ -305,45 +306,7 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
 
   // A local run as a VS Code task: bindable to a key, usable as a preLaunchTask.
   const taskFor = (definition: vscode.TaskDefinition, scope: vscode.WorkspaceFolder | vscode.TaskScope, name: string): vscode.Task =>
-    new vscode.Task(
-      definition,
-      scope,
-      name,
-      'azp-local',
-      new vscode.CustomExecution(async (resolved): Promise<vscode.Pseudoterminal> => {
-        const write = new vscode.EventEmitter<string>();
-        const close = new vscode.EventEmitter<number>();
-        return {
-          onDidWrite: write.event,
-          onDidClose: close.event,
-          close: () => void runs.cancel(),
-          open: async () => {
-            const say = (text: string) => write.fire(`${text.replace(/\r?\n/g, '\r\n')}\r\n`);
-            try {
-              const folder = typeof scope === 'object' ? model.folders.find((f) => samePath(f.root, scope.uri.fsPath)) : model.folders[0];
-              const wanted = typeof resolved.pipeline === 'string' && folder ? path.resolve(folder.root, resolved.pipeline) : undefined;
-              const entry = wanted ? model.entry(wanted) : folder && folder.pipelines.size === 1 ? [...folder.pipelines.values()][0] : model.current();
-              if (!entry) throw new Error("No pipeline to run. Set 'pipeline' in the task to the file to run.");
-              const selection = selectByName(entry.loaded.pipeline, { stage: resolved.stage, job: resolved.job });
-              const names = new Map(entry.loaded.pipeline.stages.flatMap((s) => s.jobs).map((j) => [j.id, j.displayName]));
-              const result = await runs.start(entry, selection, (event) => {
-                if (event.type === 'log') say(`${names.get(event.jobId) ?? event.jobId} | ${event.line}`);
-                else if (event.type === 'step.finished') say(`${names.get(event.jobId) ?? event.jobId} > ${event.stepId}: ${event.result}${event.message ? ` (${event.message})` : ''}`);
-                else if (event.type === 'job.finished') say(`${names.get(event.jobId) ?? event.jobId}: job ${event.result}`);
-                else if (event.type === 'run.finished') {
-                  say(`\nResult: ${event.result}`);
-                  for (const gap of event.gaps) say(`  did not run as on Azure DevOps: ${gap}`);
-                }
-              });
-              close.fire(result === 'succeeded' || result === 'succeededWithIssues' || result === 'skipped' ? 0 : result === 'succeededWithGaps' ? 3 : 1);
-            } catch (err) {
-              say((err as Error).message);
-              close.fire(1);
-            }
-          },
-        };
-      }),
-    );
+    createPipelineTask(definition, scope, name, model, runs);
 
   context.subscriptions.push(
     model,

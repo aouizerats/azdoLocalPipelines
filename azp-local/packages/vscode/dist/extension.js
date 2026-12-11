@@ -111,17 +111,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path26) {
-      const ctrl = callVisitor(key, node, visitor, path26);
+    function visit_(key, node, visitor, path27) {
+      const ctrl = callVisitor(key, node, visitor, path27);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path26, ctrl);
-        return visit_(key, ctrl, visitor, path26);
+        replaceNode(key, path27, ctrl);
+        return visit_(key, ctrl, visitor, path27);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path26 = Object.freeze(path26.concat(node));
+          path27 = Object.freeze(path27.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci2 = visit_(i, node.items[i], visitor, path26);
+            const ci2 = visit_(i, node.items[i], visitor, path27);
             if (typeof ci2 === "number")
               i = ci2 - 1;
             else if (ci2 === BREAK)
@@ -132,13 +132,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path26 = Object.freeze(path26.concat(node));
-          const ck = visit_("key", node.key, visitor, path26);
+          path27 = Object.freeze(path27.concat(node));
+          const ck = visit_("key", node.key, visitor, path27);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path26);
+          const cv = visit_("value", node.value, visitor, path27);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -159,17 +159,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path26) {
-      const ctrl = await callVisitor(key, node, visitor, path26);
+    async function visitAsync_(key, node, visitor, path27) {
+      const ctrl = await callVisitor(key, node, visitor, path27);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path26, ctrl);
-        return visitAsync_(key, ctrl, visitor, path26);
+        replaceNode(key, path27, ctrl);
+        return visitAsync_(key, ctrl, visitor, path27);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path26 = Object.freeze(path26.concat(node));
+          path27 = Object.freeze(path27.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci2 = await visitAsync_(i, node.items[i], visitor, path26);
+            const ci2 = await visitAsync_(i, node.items[i], visitor, path27);
             if (typeof ci2 === "number")
               i = ci2 - 1;
             else if (ci2 === BREAK)
@@ -180,13 +180,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path26 = Object.freeze(path26.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path26);
+          path27 = Object.freeze(path27.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path27);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path26);
+          const cv = await visitAsync_("value", node.value, visitor, path27);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -213,23 +213,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path26) {
+    function callVisitor(key, node, visitor, path27) {
       if (typeof visitor === "function")
-        return visitor(key, node, path26);
+        return visitor(key, node, path27);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path26);
+        return visitor.Map?.(key, node, path27);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path26);
+        return visitor.Seq?.(key, node, path27);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path26);
+        return visitor.Pair?.(key, node, path27);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path26);
+        return visitor.Scalar?.(key, node, path27);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path26);
+        return visitor.Alias?.(key, node, path27);
       return void 0;
     }
-    function replaceNode(key, path26, node) {
-      const parent = path26[path26.length - 1];
+    function replaceNode(key, path27, node) {
+      const parent = path27[path27.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -841,10 +841,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path26, value) {
+    function collectionFromPath(schema, path27, value) {
       let v = value;
-      for (let i = path26.length - 1; i >= 0; --i) {
-        const k = path26[i];
+      for (let i = path27.length - 1; i >= 0; --i) {
+        const k = path27[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -863,7 +863,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path26) => path26 == null || typeof path26 === "object" && !!path26[Symbol.iterator]().next().done;
+    var isEmptyPath = (path27) => path27 == null || typeof path27 === "object" && !!path27[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type2, schema) {
         super(type2);
@@ -893,11 +893,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path26, value) {
-        if (isEmptyPath(path26))
+      addIn(path27, value) {
+        if (isEmptyPath(path27))
           this.add(value);
         else {
-          const [key, ...rest] = path26;
+          const [key, ...rest] = path27;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -911,8 +911,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path26) {
-        const [key, ...rest] = path26;
+      deleteIn(path27) {
+        const [key, ...rest] = path27;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -926,8 +926,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path26, keepScalar) {
-        const [key, ...rest] = path26;
+      getIn(path27, keepScalar) {
+        const [key, ...rest] = path27;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -945,8 +945,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path26) {
-        const [key, ...rest] = path26;
+      hasIn(path27) {
+        const [key, ...rest] = path27;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -956,8 +956,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path26, value) {
-        const [key, ...rest] = path26;
+      setIn(path27, value) {
+        const [key, ...rest] = path27;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -3472,9 +3472,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path26, value) {
+      addIn(path27, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path26, value);
+          this.contents.addIn(path27, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -3549,14 +3549,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path26) {
-        if (Collection.isEmptyPath(path26)) {
+      deleteIn(path27) {
+        if (Collection.isEmptyPath(path27)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path26) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path27) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -3571,10 +3571,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path26, keepScalar) {
-        if (Collection.isEmptyPath(path26))
+      getIn(path27, keepScalar) {
+        if (Collection.isEmptyPath(path27))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path26, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path27, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -3585,10 +3585,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path26) {
-        if (Collection.isEmptyPath(path26))
+      hasIn(path27) {
+        if (Collection.isEmptyPath(path27))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path26) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path27) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -3605,13 +3605,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path26, value) {
-        if (Collection.isEmptyPath(path26)) {
+      setIn(path27, value) {
+        if (Collection.isEmptyPath(path27)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path26), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path27), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path26, value);
+          this.contents.setIn(path27, value);
         }
       }
       /**
@@ -5572,9 +5572,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path26) => {
+    visit.itemAtPath = (cst, path27) => {
       let item = cst;
-      for (const [field, index] of path26) {
+      for (const [field, index] of path27) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -5583,23 +5583,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path26) => {
-      const parent = visit.itemAtPath(cst, path26.slice(0, -1));
-      const field = path26[path26.length - 1][0];
+    visit.parentCollection = (cst, path27) => {
+      const parent = visit.itemAtPath(cst, path27.slice(0, -1));
+      const field = path27[path27.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path26, item, visitor) {
-      let ctrl = visitor(item, path26);
+    function _visit(path27, item, visitor) {
+      let ctrl = visitor(item, path27);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci2 = _visit(Object.freeze(path26.concat([[field, i]])), token.items[i], visitor);
+            const ci2 = _visit(Object.freeze(path27.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci2 === "number")
               i = ci2 - 1;
             else if (ci2 === BREAK)
@@ -5610,10 +5610,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path26);
+            ctrl = ctrl(item, path27);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path26) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path27) : ctrl;
     }
     exports2.visit = visit;
   }
@@ -7857,26 +7857,26 @@ var require_ignore = __commonJS({
       const index = body.indexOf(SLASH);
       return index < 0 || index === body.length - 1;
     };
-    var basenameOf = (path26) => {
-      const end = path26.length - 1;
-      const index = path26.lastIndexOf(
+    var basenameOf = (path27) => {
+      const end = path27.length - 1;
+      const index = path27.lastIndexOf(
         SLASH,
-        path26[end] === SLASH ? end - 1 : end
+        path27[end] === SLASH ? end - 1 : end
       );
-      return index < 0 ? path26 : path26.slice(index + 1);
+      return index < 0 ? path27 : path27.slice(index + 1);
     };
-    var parentOf = (path26) => {
-      if (path26.charCodeAt(0) === SLASH_CODE || path26.indexOf(DOUBLE_SLASH) >= 0) {
-        const slices = path26.split(SLASH).filter(Boolean);
+    var parentOf = (path27) => {
+      if (path27.charCodeAt(0) === SLASH_CODE || path27.indexOf(DOUBLE_SLASH) >= 0) {
+        const slices = path27.split(SLASH).filter(Boolean);
         slices.pop();
         return slices.length ? slices.join(SLASH) + SLASH : EMPTY;
       }
-      const end = path26.length - 1;
-      const cut = path26.lastIndexOf(
+      const end = path27.length - 1;
+      const cut = path27.lastIndexOf(
         SLASH,
-        path26.charCodeAt(end) === SLASH_CODE ? end - 1 : end
+        path27.charCodeAt(end) === SLASH_CODE ? end - 1 : end
       );
-      return cut < 0 ? EMPTY : path26.slice(0, cut + 1);
+      return cut < 0 ? EMPTY : path27.slice(0, cut + 1);
     };
     var isString = (subject) => typeof subject === "string";
     var checkPattern = (pattern) => pattern && isString(pattern) && !REGEX_INVALID_TRAILING_BACKSLASH.test(pattern);
@@ -8011,7 +8011,7 @@ var require_ignore = __commonJS({
       // Match the literal 'abc/' for `checkIgnore`, last rule wins. Only a rule
       //   ending in a wildcard can match it (see `checkSourceOf`), so the rest
       //   are left out once, rather than tested or compiled for every path.
-      testLiteral(path26) {
+      testLiteral(path27) {
         const rules = this._literalRules || (this._literalRules = this._rules.filter(
           ({ body }) => body[body.length - (body[body.length - 1] === SLASH ? 2 : 1)] === "*"
         ));
@@ -8020,7 +8020,7 @@ var require_ignore = __commonJS({
         let matchedRule;
         for (let index = rules.length - 1; index >= 0; index--) {
           const rule = rules[index];
-          if (rule.checkRegex.test(path26)) {
+          if (rule.checkRegex.test(path27)) {
             ignored = !rule.negative;
             unignored = rule.negative;
             matchedRule = rule.negative ? UNDEFINED : rule;
@@ -8043,20 +8043,20 @@ var require_ignore = __commonJS({
       //   path matching.
       // - check `string` either `MODE_IGNORE` or `MODE_CHECK_IGNORE`
       // @returns {TestResult} true if a file is ignored
-      test(path26, checkUnignored, mode) {
+      test(path27, checkUnignored, mode) {
         let ignored = false;
         let unignored = false;
         let matchedRule;
         const rules = this._rules;
         const { length } = rules;
         const shortcut = this._basenameCount * 2 >= length;
-        const basename12 = shortcut ? basenameOf(path26) : path26;
+        const basename12 = shortcut ? basenameOf(path27) : path27;
         for (let index = 0; index < length; index++) {
           const rule = rules[index];
           const { negative } = rule;
           const skip = unignored === negative && ignored !== unignored || negative && !ignored && !unignored && !checkUnignored;
           if (!skip && rule[mode].test(
-            shortcut && rule._basenameOnly ? basename12 : path26
+            shortcut && rule._basenameOnly ? basename12 : path27
           )) {
             ignored = !negative;
             unignored = negative;
@@ -8076,17 +8076,17 @@ var require_ignore = __commonJS({
     var throwError = (message, Ctor) => {
       throw new Ctor(message);
     };
-    var checkPath = (path26, originalPath, doThrow) => {
-      if (!isString(path26)) {
+    var checkPath = (path27, originalPath, doThrow) => {
+      if (!isString(path27)) {
         return doThrow(
           `path must be a string, but got \`${originalPath}\``,
           TypeError
         );
       }
-      if (!path26) {
+      if (!path27) {
         return doThrow(`path must not be empty`, TypeError);
       }
-      if (checkPath.isNotRelative(path26)) {
+      if (checkPath.isNotRelative(path27)) {
         const r = "`path.relative()`d";
         return doThrow(
           `path should be a ${r} string, but got "${originalPath}"`,
@@ -8095,25 +8095,25 @@ var require_ignore = __commonJS({
       }
       return true;
     };
-    var isNotRelative = (path26) => {
-      const first = path26.charCodeAt(0);
+    var isNotRelative = (path27) => {
+      const first = path27.charCodeAt(0);
       if (first === SLASH_CODE) {
         return true;
       }
       if (first !== DOT_CODE) {
         return false;
       }
-      if (path26.length === 1) {
+      if (path27.length === 1) {
         return true;
       }
-      const second = path26.charCodeAt(1);
+      const second = path27.charCodeAt(1);
       if (second === SLASH_CODE) {
         return true;
       }
       if (second !== DOT_CODE) {
         return false;
       }
-      return path26.length === 2 || path26.charCodeAt(2) === SLASH_CODE;
+      return path27.length === 2 || path27.charCodeAt(2) === SLASH_CODE;
     };
     checkPath.isNotRelative = isNotRelative;
     checkPath.convert = (p) => p;
@@ -8144,54 +8144,54 @@ var require_ignore = __commonJS({
       }
       // @returns {TestResult}
       _test(originalPath, cache3, checkUnignored) {
-        const path26 = originalPath && checkPath.convert(originalPath);
+        const path27 = originalPath && checkPath.convert(originalPath);
         checkPath(
-          path26,
+          path27,
           originalPath,
           this._strictPathCheck ? throwError : RETURN_FALSE
         );
-        return this._t(path26, cache3, checkUnignored);
+        return this._t(path27, cache3, checkUnignored);
       }
-      checkIgnore(path26) {
-        if (path26.charCodeAt(path26.length - 1) !== SLASH_CODE) {
-          return this.test(path26);
+      checkIgnore(path27) {
+        if (path27.charCodeAt(path27.length - 1) !== SLASH_CODE) {
+          return this.test(path27);
         }
-        const dir = this._t(path26, this._testCache, true);
+        const dir = this._t(path27, this._testCache, true);
         if (dir.ignored) {
           return dir;
         }
-        const literal = this._rules.testLiteral(path26);
+        const literal = this._rules.testLiteral(path27);
         return literal.ignored || literal.unignored ? literal : dir;
       }
-      _t(path26, cache3, checkUnignored) {
-        if (path26 in cache3) {
-          return cache3[path26];
+      _t(path27, cache3, checkUnignored) {
+        if (path27 in cache3) {
+          return cache3[path27];
         }
-        const parentPath = parentOf(path26);
+        const parentPath = parentOf(path27);
         const parent = parentPath ? this._t(parentPath, cache3, checkUnignored) : UNDEFINED;
-        return cache3[path26] = parent && parent.ignored ? parent : this._rules.test(path26, checkUnignored, MODE_IGNORE);
+        return cache3[path27] = parent && parent.ignored ? parent : this._rules.test(path27, checkUnignored, MODE_IGNORE);
       }
-      ignores(path26) {
-        return this._test(path26, this._ignoreCache, false).ignored;
+      ignores(path27) {
+        return this._test(path27, this._ignoreCache, false).ignored;
       }
       createFilter() {
-        return (path26) => !this.ignores(path26);
+        return (path27) => !this.ignores(path27);
       }
       filter(paths) {
         return makeArray(paths).filter(this.createFilter());
       }
       // @returns {TestResult}
-      test(path26) {
-        return this._test(path26, this._testCache, true);
+      test(path27) {
+        return this._test(path27, this._testCache, true);
       }
     };
     var factory = (options) => new Ignore(options);
-    var isPathValid = (path26) => checkPath(path26 && checkPath.convert(path26), path26, RETURN_FALSE);
+    var isPathValid = (path27) => checkPath(path27 && checkPath.convert(path27), path27, RETURN_FALSE);
     var setupWindows = () => {
       const makePosix = (str) => /^\\\\\?\\/.test(str) || /["<>|\u0000-\u001F]+/u.test(str) ? str : str.replace(/\\/g, "/");
       checkPath.convert = makePosix;
       const REGEX_TEST_WINDOWS_PATH_ABSOLUTE = /^[a-z]:\//i;
-      checkPath.isNotRelative = (path26) => REGEX_TEST_WINDOWS_PATH_ABSOLUTE.test(path26) || isNotRelative(path26);
+      checkPath.isNotRelative = (path27) => REGEX_TEST_WINDOWS_PATH_ABSOLUTE.test(path27) || isNotRelative(path27);
     };
     if (
       // Detect `process` so that it can run in browsers.
@@ -8736,7 +8736,7 @@ var require_errors2 = __commonJS({
 // node_modules/streamx/index.js
 var require_streamx = __commonJS({
   "node_modules/streamx/index.js"(exports2, module2) {
-    var { EventEmitter: EventEmitter7 } = require_default();
+    var { EventEmitter: EventEmitter8 } = require_default();
     var FIFO = require_fast_fifo();
     var TextDecoder2 = require_text_decoder();
     var StreamError = require_errors2();
@@ -9277,7 +9277,7 @@ var require_streamx = __commonJS({
         }
       }
     }
-    var Stream = class extends EventEmitter7 {
+    var Stream = class extends EventEmitter8 {
       constructor(opts) {
         super();
         this._duplexState = 0;
@@ -10887,8 +10887,8 @@ var require_utils = __commonJS({
       }
       return output;
     };
-    exports2.basename = (path26, { windows } = {}) => {
-      const segs = path26.split(windows ? /[\\/]/ : "/");
+    exports2.basename = (path27, { windows } = {}) => {
+      const segs = path27.split(windows ? /[\\/]/ : "/");
       const last = segs[segs.length - 1];
       if (last === "") {
         return segs[segs.length - 2];
@@ -12415,8 +12415,8 @@ __export(extension_exports, {
   deactivate: () => deactivate
 });
 module.exports = __toCommonJS(extension_exports);
-var path25 = __toESM(require("node:path"));
-var vscode7 = __toESM(require("vscode"));
+var path26 = __toESM(require("node:path"));
+var vscode8 = __toESM(require("vscode"));
 
 // packages/core/src/types.ts
 var DEFAULT_CONDITION = "succeeded()";
@@ -19446,16 +19446,16 @@ var MatcherView = class {
    * @returns {string|undefined}
    */
   getCurrentTag() {
-    const path26 = this._matcher.path;
-    return path26.length > 0 ? path26[path26.length - 1].tag : void 0;
+    const path27 = this._matcher.path;
+    return path27.length > 0 ? path27[path27.length - 1].tag : void 0;
   }
   /**
    * Get current namespace.
    * @returns {string|undefined}
    */
   getCurrentNamespace() {
-    const path26 = this._matcher.path;
-    return path26.length > 0 ? path26[path26.length - 1].namespace : void 0;
+    const path27 = this._matcher.path;
+    return path27.length > 0 ? path27[path27.length - 1].namespace : void 0;
   }
   /**
    * Get current node's attribute value.
@@ -19463,9 +19463,9 @@ var MatcherView = class {
    * @returns {*}
    */
   getAttrValue(attrName) {
-    const path26 = this._matcher.path;
-    if (path26.length === 0) return void 0;
-    return path26[path26.length - 1].values?.[attrName];
+    const path27 = this._matcher.path;
+    if (path27.length === 0) return void 0;
+    return path27[path27.length - 1].values?.[attrName];
   }
   /**
    * Check if current node has an attribute.
@@ -19473,9 +19473,9 @@ var MatcherView = class {
    * @returns {boolean}
    */
   hasAttr(attrName) {
-    const path26 = this._matcher.path;
-    if (path26.length === 0) return false;
-    const current = path26[path26.length - 1];
+    const path27 = this._matcher.path;
+    if (path27.length === 0) return false;
+    const current = path27[path27.length - 1];
     return current.values !== void 0 && attrName in current.values;
   }
   /**
@@ -19501,18 +19501,18 @@ var MatcherView = class {
    * @returns {number}
    */
   getPosition() {
-    const path26 = this._matcher.path;
-    if (path26.length === 0) return -1;
-    return path26[path26.length - 1].position ?? 0;
+    const path27 = this._matcher.path;
+    if (path27.length === 0) return -1;
+    return path27[path27.length - 1].position ?? 0;
   }
   /**
    * Get current node's repeat counter (occurrence count of this tag name).
    * @returns {number}
    */
   getCounter() {
-    const path26 = this._matcher.path;
-    if (path26.length === 0) return -1;
-    return path26[path26.length - 1].counter ?? 0;
+    const path27 = this._matcher.path;
+    if (path27.length === 0) return -1;
+    return path27[path27.length - 1].counter ?? 0;
   }
   /**
    * Get current node's sibling index (alias for getPosition).
@@ -23823,272 +23823,11 @@ Workspace folder: ${folder.name} (${folder.root})`);
   }
 };
 
-// packages/vscode/src/extension.ts
-var EXPANDED_SCHEME = "azp-expanded";
-var COMPANION = "ms-azure-devops.azure-pipelines";
-function activate(context) {
-  const model = new WorkspaceModel(context);
-  const runs = new RunController(context, model);
-  const logs = new LogProvider(runs);
-  const pipelinesTree = new PipelinesTree(model, runs);
-  const historyTree = new HistoryTree(model, runs);
-  const output = vscode7.window.createOutputChannel("Pipelines (local)");
-  const fileOf = (arg) => {
-    if (!arg) return void 0;
-    if (typeof arg === "string") return arg;
-    if (arg instanceof vscode7.Uri) return arg.fsPath;
-    if ("entry" in arg) return arg.entry.file;
-    return arg.file;
-  };
-  const resolveEntry = (arg, placeHolder) => model.pick(placeHolder, fileOf(arg));
-  const run = (entry, selection) => {
-    if (entry) void runs.start(entry, selection);
-  };
-  const openLog = async (jobId, stepId, shown2 = runs.shown) => {
-    if (!shown2) return;
-    const job = findJob(shown2.pipeline, jobId);
-    const stepName = findStep(shown2.pipeline, jobId, stepId)?.displayName ?? shown2.view.jobs.get(jobId)?.steps.find((s) => s.id === stepId)?.displayName ?? stepId;
-    const live = shown2.live && shown2.view.jobs.get(jobId)?.steps.find((s) => s.id === stepId)?.state === "running";
-    await logs.show(shown2.folder.root, shown2.runId, jobId, stepId, `${job?.displayName ?? jobId} - ${stepName}`, live);
-  };
-  const openShell = (jobId, shown2 = runs.shown) => {
-    const command = shown2?.view.jobs.get(jobId)?.container;
-    if (!command) {
-      void vscode7.window.showInformationMessage("No container was kept for that job. Turn on 'azpLocal.keepContainersOnFailure' and run it again; a failed job then keeps its container.");
-      return;
-    }
-    const terminal = vscode7.window.createTerminal({ name: `Job ${shown2 ? findJob(shown2.pipeline, jobId)?.displayName ?? jobId : jobId}` });
-    terminal.show();
-    terminal.sendText(command);
-  };
-  const panels = new GraphPanels(context, model, runs, {
-    run: (entry, selection) => run(entry, selection),
-    openLog: (jobId, stepId, shown2) => {
-      if (shown2) void openLog(jobId, stepId, shown2);
-    },
-    reveal: (src) => void reveal(src),
-    openShell: (jobId, shown2) => {
-      if (shown2) openShell(jobId, shown2);
-    }
-  });
-  const expandedChanged = new vscode7.EventEmitter();
-  const expandedProvider = {
-    onDidChange: expandedChanged.event,
-    provideTextDocumentContent(uri) {
-      const file = new URLSearchParams(uri.query).get("file") ?? "";
-      const entry = model.entry(file);
-      if (!entry?.loaded.expanded) return "# This pipeline could not be expanded. See the Problems view.\n";
-      const errors = entry.loaded.pipeline.diagnostics.filter((d) => d.severity === "error").length;
-      return [
-        `# ${path25.relative(entry.folder.root, entry.file)} after template expansion, computed locally.`,
-        "# Azure DevOps computes its own (finalYaml); the two can differ where the local expander",
-        "# does not cover a construct. Such constructs are reported as errors rather than guessed.",
-        ...errors ? [`# ${errors} error(s) were reported; this output is incomplete.`] : [],
-        "",
-        toYamlText(entry.loaded.expanded)
-      ].join("\n");
-    }
-  };
-  model.onDidChange(() => {
-    for (const doc of vscode7.workspace.textDocuments) if (doc.uri.scheme === EXPANDED_SCHEME) expandedChanged.fire(doc.uri);
-  });
-  const updateEditorContext = () => {
-    const doc = vscode7.window.activeTextEditor?.document;
-    void vscode7.commands.executeCommand("setContext", "azpLocal.isPipelineEditor", !!doc && doc.uri.scheme === "file" && model.pipelinesOf(doc.uri.fsPath).length > 0);
-  };
-  updateEditorContext();
-  const setInputs = async (entry) => {
-    for (; ; ) {
-      const inputs = model.inputs(entry.file);
-      const current = model.entry(entry.file) ?? entry;
-      const params = current.loaded.pipeline.parameters;
-      const values = current.loaded.pipeline.parameterValues;
-      const show = (value) => typeof value === "object" ? JSON.stringify(value) : String(value);
-      const items = [
-        ...params.map((param2) => ({
-          label: `$(symbol-parameter) ${param2.name}`,
-          description: show(values[param2.name]),
-          detail: `${param2.displayName ?? "Parameter"} \xB7 ${param2.type}${param2.name in inputs.parameters ? " \xB7 set for local runs" : param2.name in entry.folder.config.parameters ? " \xB7 from .azp-local.yml" : " \xB7 default"}`,
-          param: param2
-        })),
-        ...Object.entries(inputs.variables).map(([name, value]) => ({ label: `$(symbol-variable) ${name}`, description: value, detail: "Variable \xB7 set for local runs", variable: name })),
-        { label: "$(add) Set a variable\u2026", detail: "For example Build.Reason = PullRequest, or Build.SourceBranch = refs/heads/feature/x", action: "addVariable" },
-        { label: "$(discard) Reset to defaults", detail: "Forget every value set here", action: "reset" }
-      ];
-      const picked = await vscode7.window.showQuickPick(items, { title: `Parameters and variables for ${path25.basename(entry.file)}`, placeHolder: "Choose a value to change. Esc when done.", matchOnDescription: true });
-      if (!picked) return;
-      if (picked.action === "reset") {
-        await model.setInputs(entry.file, { parameters: {}, variables: {} });
-        continue;
-      }
-      if (picked.action === "addVariable" || picked.variable) {
-        const name = picked.variable ?? await vscode7.window.showInputBox({ title: "Variable name", placeHolder: "Build.Reason" });
-        if (!name) continue;
-        const value = await vscode7.window.showInputBox({ title: `Value of ${name}`, value: inputs.variables[name] ?? "", prompt: "Leave empty to remove the override." });
-        if (value === void 0) continue;
-        const variables = { ...inputs.variables };
-        if (value === "") delete variables[name];
-        else variables[name] = value;
-        await model.setInputs(entry.file, { ...inputs, variables });
-        continue;
-      }
-      const param = picked.param;
-      let next;
-      if (param.type === "boolean") {
-        next = (await vscode7.window.showQuickPick(["true", "false"], { title: param.displayName ?? param.name }))?.toString();
-        if (next !== void 0) next = next === "true";
-      } else if (param.values?.length) {
-        next = await vscode7.window.showQuickPick(param.values.map(String), { title: param.displayName ?? param.name });
-      } else {
-        const text2 = await vscode7.window.showInputBox({
-          title: param.displayName ?? param.name,
-          value: show(values[param.name] ?? ""),
-          prompt: ["string", "number"].includes(param.type) ? `Type: ${param.type}` : `Type: ${param.type}. Enter JSON.`,
-          validateInput: (value) => {
-            if (param.type === "number" && Number.isNaN(Number(value))) return "Enter a number.";
-            if (!["string", "number"].includes(param.type)) {
-              try {
-                JSON.parse(value);
-              } catch {
-                return 'Enter valid JSON, for example ["a", "b"] or {"key": "value"}.';
-              }
-            }
-            return void 0;
-          }
-        });
-        if (text2 !== void 0) next = param.type === "string" ? text2 : param.type === "number" ? Number(text2) : JSON.parse(text2);
-      }
-      if (next !== void 0) await model.setInputs(entry.file, { ...inputs, parameters: { ...inputs.parameters, [param.name]: next } });
-    }
-  };
-  const doctor = async () => {
-    output.clear();
-    output.show(true);
-    output.appendLine("Doctor: checking Docker, images, disk and what the pipelines need decided\u2026\n");
-    for (const folder of model.folders) {
-      const pipelines = [...folder.pipelines.values()].map((entry) => entry.loaded.pipeline);
-      output.appendLine(`Workspace ${folder.root}`);
-      output.appendLine(pipelines.length ? `Pipelines: ${pipelines.map((p) => path25.relative(folder.root, p.file)).join(", ")}` : "No pipeline files were found.");
-      if (folder.templates.length) output.appendLine(`Templates: ${folder.templates.map((t) => path25.relative(folder.root, t)).join(", ")}`);
-      output.appendLine("");
-      const findings = [
-        ...await checkDocker(pipelines, folder.config, { dockerHost: vscode7.workspace.getConfiguration("azpLocal").get("dockerHost") || void 0, storeDir: folder.store.root }),
-        ...analysePipelines(pipelines, folder.config)
-      ];
-      findings.push({ level: "info", area: "Disk", message: `Run store: ${(folder.store.sizeBytes() / 1024 ** 2).toFixed(1)} MB in ${folder.store.listRuns().length} run(s) at ${folder.store.root}` });
-      if (!vscode7.workspace.isTrusted) findings.push({ level: "warning", area: "Security", message: "The workspace is not trusted: the graph is drawn but nothing can be run." });
-      output.appendLine(renderFindings(findings));
-      output.appendLine("");
-    }
-  };
-  const register = (command, handler) => context.subscriptions.push(vscode7.commands.registerCommand(command, handler));
-  register("azpLocal.showGraph", async (arg, focus) => {
-    const entry = await resolveEntry(arg, "Show the graph of which pipeline?");
-    if (!entry) return;
-    const file = fileOf(arg) ?? vscode7.window.activeTextEditor?.document.uri.fsPath;
-    const fromTemplate = file && !samePath(file, entry.file) ? templateUse(entry.loaded.pipeline, file).focus : void 0;
-    const fromTree = !!arg && typeof arg === "object" && "kind" in arg;
-    panels.show(entry, typeof focus === "string" ? focus : fromTemplate, fromTree ? void 0 : runs.for(entry.file));
-  });
-  register("azpLocal.expand", async (arg) => {
-    const entry = await resolveEntry(arg, "Expand which pipeline?");
-    if (!entry) return;
-    const name = `${path25.basename(entry.file).replace(/\.ya?ml$/i, "")}.final.yml`;
-    const uri = vscode7.Uri.from({ scheme: EXPANDED_SCHEME, path: `/${name}`, query: new URLSearchParams({ file: entry.file }).toString() });
-    const doc = await vscode7.workspace.openTextDocument(uri);
-    await vscode7.languages.setTextDocumentLanguage(doc, "yaml");
-    await vscode7.window.showTextDocument(doc, { preview: true, viewColumn: vscode7.ViewColumn.Beside });
-  });
-  register("azpLocal.run", async (arg) => run(await resolveEntry(arg, "Run which pipeline?"), { kind: "pipeline" }));
-  register("azpLocal.runStage", (arg) => {
-    if ("kind" in arg) return arg.kind === "stage" && run(arg.entry, { kind: "stage", stageId: arg.stage.id });
-    return run(model.entry(arg.file), { kind: "stage", stageId: arg.stageId });
-  });
-  register("azpLocal.runFromStage", (arg) => {
-    if ("kind" in arg) return arg.kind === "stage" && run(arg.entry, { kind: "stage", stageId: arg.stage.id, andLater: true });
-    return run(model.entry(arg.file), { kind: "stage", stageId: arg.stageId, andLater: true });
-  });
-  register("azpLocal.runJob", (arg) => {
-    if ("kind" in arg) return arg.kind === "job" && run(arg.entry, { kind: "job", jobId: arg.job.id });
-    return run(model.entry(arg.file), { kind: "job", jobId: arg.jobId });
-  });
-  register("azpLocal.runStep", (arg) => {
-    if (arg?.kind === "step" && !("synthetic" in arg.step)) run(arg.entry, { kind: "step", jobId: arg.job.id, stepId: arg.step.id });
-  });
-  register("azpLocal.rerunFailed", async (arg) => {
-    if (arg && typeof arg === "object" && "meta" in arg) {
-      const entry2 = model.entry(arg.meta.pipelineFile);
-      if (!entry2) return void vscode7.window.showWarningMessage(`${arg.meta.pipelineFile} is no longer a pipeline in this workspace.`);
-      return run(entry2, { kind: "failed", runId: arg.meta.runId });
-    }
-    const entry = arg ? await resolveEntry(arg, "Re-run the failed jobs of which pipeline?") : (runs.shown && model.entry(runs.shown.pipeline.file)) ?? await resolveEntry(void 0, "Re-run the failed jobs of which pipeline?");
-    if (!entry) return;
-    const fromTree = !!arg && typeof arg === "object" && "kind" in arg;
-    const last = (fromTree ? runs.latestFor(entry) : runs.for(entry.file))?.runId ?? entry.folder.store.listRuns().find((r) => samePath(r.pipelineFile, entry.file))?.runId;
-    if (!last) return void vscode7.window.showInformationMessage("There is no earlier local run of this pipeline.");
-    run(entry, { kind: "failed", runId: last });
-  });
-  register("azpLocal.cancel", () => runs.cancel());
-  register("azpLocal.openShell", (arg) => {
-    if ("kind" in arg) {
-      if (arg.kind !== "job") return;
-      const latest = runs.latestFor(arg.entry);
-      if (!latest) return void vscode7.window.showInformationMessage("The run for this job is no longer available.");
-      return openShell(arg.job.id, latest);
-    }
-    return openShell(arg.jobId);
-  });
-  register("azpLocal.setInputs", async (arg) => {
-    const entry = await resolveEntry(arg, "Set parameters and variables for which pipeline?");
-    if (entry) await setInputs(entry);
-  });
-  register("azpLocal.manageSecrets", () => runs.manageSecrets());
-  register("azpLocal.doctor", doctor);
-  register("azpLocal.refresh", () => {
-    model.refresh();
-    historyTree.refresh();
-  });
-  register("azpLocal.openLog", (arg) => {
-    if ("kind" in arg) {
-      if (arg.kind !== "step") return;
-      const latest = runs.latestFor(arg.entry);
-      if (!latest) return void vscode7.window.showInformationMessage("The run for this step is no longer available.");
-      return openLog(arg.job.id, arg.step.id, latest);
-    }
-    return openLog(arg.jobId, arg.stepId);
-  });
-  register("azpLocal.goToSource", (arg) => {
-    if (!("kind" in arg)) return reveal(arg);
-    if (arg.kind === "stage") return reveal(arg.stage.src);
-    if (arg.kind === "job") return reveal(arg.job.src);
-    if (arg.kind === "step" && !("synthetic" in arg.step)) return reveal(arg.step.src);
-    return void 0;
-  });
-  register("azpLocal.openRun", (node) => {
-    const shown2 = runs.open(node.folder, node.meta);
-    const entry = shown2 && model.entry(shown2.pipeline.file);
-    if (entry) panels.show(entry, void 0, shown2);
-  });
-  register("azpLocal.deleteRun", (node) => {
-    if (runs.active?.runId === node.meta.runId && samePath(runs.active.folder.root, node.folder.root)) {
-      return void vscode7.window.showInformationMessage("The active run cannot be deleted until it has finished.");
-    }
-    node.folder.store.deleteRun(node.meta.runId);
-    runs.forget(node.meta.runId, node.folder);
-    historyTree.refresh();
-  });
-  register("azpLocal.clearRuns", async () => {
-    if (runs.running) return void vscode7.window.showInformationMessage("A run is in progress; delete runs when it has finished.");
-    const count = model.folders.reduce((n, folder) => n + folder.store.listRuns().length, 0);
-    if (count === 0) return;
-    const choice = await vscode7.window.showWarningMessage(`Delete ${count} local run(s), with their logs and artifacts? Later runs will have no earlier results to reuse.`, { modal: true }, "Delete");
-    if (choice !== "Delete") return;
-    if (runs.running) return void vscode7.window.showInformationMessage("A run is in progress; delete runs when it has finished.");
-    for (const folder of model.folders) for (const meta of folder.store.listRuns()) folder.store.deleteRun(meta.runId);
-    runs.clearHistory();
-    historyTree.refresh();
-  });
-  const taskFor = (definition, scope, name) => new vscode7.Task(
+// packages/vscode/src/tasks.ts
+var path25 = __toESM(require("node:path"));
+var vscode7 = __toESM(require("vscode"));
+function createPipelineTask(definition, scope, name, model, runs) {
+  return new vscode7.Task(
     definition,
     scope,
     name,
@@ -24120,7 +23859,7 @@ Result: ${event.result}`);
                 for (const gap of event.gaps) say(`  did not run as on Azure DevOps: ${gap}`);
               }
             });
-            close.fire(result === "succeeded" || result === "succeededWithIssues" || result === "skipped" ? 0 : result === "succeededWithGaps" ? 3 : 1);
+            close.fire(result === "succeeded" || result === "succeededWithIssues" || result === "skipped" ? 0 : result === "succeededWithGaps" ? resolved.allowGaps === true ? 0 : 3 : 1);
           } catch (err) {
             say(err.message);
             close.fire(1);
@@ -24129,6 +23868,274 @@ Result: ${event.result}`);
       };
     })
   );
+}
+
+// packages/vscode/src/extension.ts
+var EXPANDED_SCHEME = "azp-expanded";
+var COMPANION = "ms-azure-devops.azure-pipelines";
+function activate(context) {
+  const model = new WorkspaceModel(context);
+  const runs = new RunController(context, model);
+  const logs = new LogProvider(runs);
+  const pipelinesTree = new PipelinesTree(model, runs);
+  const historyTree = new HistoryTree(model, runs);
+  const output = vscode8.window.createOutputChannel("Pipelines (local)");
+  const fileOf = (arg) => {
+    if (!arg) return void 0;
+    if (typeof arg === "string") return arg;
+    if (arg instanceof vscode8.Uri) return arg.fsPath;
+    if ("entry" in arg) return arg.entry.file;
+    return arg.file;
+  };
+  const resolveEntry = (arg, placeHolder) => model.pick(placeHolder, fileOf(arg));
+  const run = (entry, selection) => {
+    if (entry) void runs.start(entry, selection);
+  };
+  const openLog = async (jobId, stepId, shown2 = runs.shown) => {
+    if (!shown2) return;
+    const job = findJob(shown2.pipeline, jobId);
+    const stepName = findStep(shown2.pipeline, jobId, stepId)?.displayName ?? shown2.view.jobs.get(jobId)?.steps.find((s) => s.id === stepId)?.displayName ?? stepId;
+    const live = shown2.live && shown2.view.jobs.get(jobId)?.steps.find((s) => s.id === stepId)?.state === "running";
+    await logs.show(shown2.folder.root, shown2.runId, jobId, stepId, `${job?.displayName ?? jobId} - ${stepName}`, live);
+  };
+  const openShell = (jobId, shown2 = runs.shown) => {
+    const command = shown2?.view.jobs.get(jobId)?.container;
+    if (!command) {
+      void vscode8.window.showInformationMessage("No container was kept for that job. Turn on 'azpLocal.keepContainersOnFailure' and run it again; a failed job then keeps its container.");
+      return;
+    }
+    const terminal = vscode8.window.createTerminal({ name: `Job ${shown2 ? findJob(shown2.pipeline, jobId)?.displayName ?? jobId : jobId}` });
+    terminal.show();
+    terminal.sendText(command);
+  };
+  const panels = new GraphPanels(context, model, runs, {
+    run: (entry, selection) => run(entry, selection),
+    openLog: (jobId, stepId, shown2) => {
+      if (shown2) void openLog(jobId, stepId, shown2);
+    },
+    reveal: (src) => void reveal(src),
+    openShell: (jobId, shown2) => {
+      if (shown2) openShell(jobId, shown2);
+    }
+  });
+  const expandedChanged = new vscode8.EventEmitter();
+  const expandedProvider = {
+    onDidChange: expandedChanged.event,
+    provideTextDocumentContent(uri) {
+      const file = new URLSearchParams(uri.query).get("file") ?? "";
+      const entry = model.entry(file);
+      if (!entry?.loaded.expanded) return "# This pipeline could not be expanded. See the Problems view.\n";
+      const errors = entry.loaded.pipeline.diagnostics.filter((d) => d.severity === "error").length;
+      return [
+        `# ${path26.relative(entry.folder.root, entry.file)} after template expansion, computed locally.`,
+        "# Azure DevOps computes its own (finalYaml); the two can differ where the local expander",
+        "# does not cover a construct. Such constructs are reported as errors rather than guessed.",
+        ...errors ? [`# ${errors} error(s) were reported; this output is incomplete.`] : [],
+        "",
+        toYamlText(entry.loaded.expanded)
+      ].join("\n");
+    }
+  };
+  model.onDidChange(() => {
+    for (const doc of vscode8.workspace.textDocuments) if (doc.uri.scheme === EXPANDED_SCHEME) expandedChanged.fire(doc.uri);
+  });
+  const updateEditorContext = () => {
+    const doc = vscode8.window.activeTextEditor?.document;
+    void vscode8.commands.executeCommand("setContext", "azpLocal.isPipelineEditor", !!doc && doc.uri.scheme === "file" && model.pipelinesOf(doc.uri.fsPath).length > 0);
+  };
+  updateEditorContext();
+  const setInputs = async (entry) => {
+    for (; ; ) {
+      const inputs = model.inputs(entry.file);
+      const current = model.entry(entry.file) ?? entry;
+      const params = current.loaded.pipeline.parameters;
+      const values = current.loaded.pipeline.parameterValues;
+      const show = (value) => typeof value === "object" ? JSON.stringify(value) : String(value);
+      const items = [
+        ...params.map((param2) => ({
+          label: `$(symbol-parameter) ${param2.name}`,
+          description: show(values[param2.name]),
+          detail: `${param2.displayName ?? "Parameter"} \xB7 ${param2.type}${param2.name in inputs.parameters ? " \xB7 set for local runs" : param2.name in entry.folder.config.parameters ? " \xB7 from .azp-local.yml" : " \xB7 default"}`,
+          param: param2
+        })),
+        ...Object.entries(inputs.variables).map(([name, value]) => ({ label: `$(symbol-variable) ${name}`, description: value, detail: "Variable \xB7 set for local runs", variable: name })),
+        { label: "$(add) Set a variable\u2026", detail: "For example Build.Reason = PullRequest, or Build.SourceBranch = refs/heads/feature/x", action: "addVariable" },
+        { label: "$(discard) Reset to defaults", detail: "Forget every value set here", action: "reset" }
+      ];
+      const picked = await vscode8.window.showQuickPick(items, { title: `Parameters and variables for ${path26.basename(entry.file)}`, placeHolder: "Choose a value to change. Esc when done.", matchOnDescription: true });
+      if (!picked) return;
+      if (picked.action === "reset") {
+        await model.setInputs(entry.file, { parameters: {}, variables: {} });
+        continue;
+      }
+      if (picked.action === "addVariable" || picked.variable) {
+        const name = picked.variable ?? await vscode8.window.showInputBox({ title: "Variable name", placeHolder: "Build.Reason" });
+        if (!name) continue;
+        const value = await vscode8.window.showInputBox({ title: `Value of ${name}`, value: inputs.variables[name] ?? "", prompt: "Leave empty to remove the override." });
+        if (value === void 0) continue;
+        const variables = { ...inputs.variables };
+        if (value === "") delete variables[name];
+        else variables[name] = value;
+        await model.setInputs(entry.file, { ...inputs, variables });
+        continue;
+      }
+      const param = picked.param;
+      let next;
+      if (param.type === "boolean") {
+        next = (await vscode8.window.showQuickPick(["true", "false"], { title: param.displayName ?? param.name }))?.toString();
+        if (next !== void 0) next = next === "true";
+      } else if (param.values?.length) {
+        next = await vscode8.window.showQuickPick(param.values.map(String), { title: param.displayName ?? param.name });
+      } else {
+        const text2 = await vscode8.window.showInputBox({
+          title: param.displayName ?? param.name,
+          value: show(values[param.name] ?? ""),
+          prompt: ["string", "number"].includes(param.type) ? `Type: ${param.type}` : `Type: ${param.type}. Enter JSON.`,
+          validateInput: (value) => {
+            if (param.type === "number" && Number.isNaN(Number(value))) return "Enter a number.";
+            if (!["string", "number"].includes(param.type)) {
+              try {
+                JSON.parse(value);
+              } catch {
+                return 'Enter valid JSON, for example ["a", "b"] or {"key": "value"}.';
+              }
+            }
+            return void 0;
+          }
+        });
+        if (text2 !== void 0) next = param.type === "string" ? text2 : param.type === "number" ? Number(text2) : JSON.parse(text2);
+      }
+      if (next !== void 0) await model.setInputs(entry.file, { ...inputs, parameters: { ...inputs.parameters, [param.name]: next } });
+    }
+  };
+  const doctor = async () => {
+    output.clear();
+    output.show(true);
+    output.appendLine("Doctor: checking Docker, images, disk and what the pipelines need decided\u2026\n");
+    for (const folder of model.folders) {
+      const pipelines = [...folder.pipelines.values()].map((entry) => entry.loaded.pipeline);
+      output.appendLine(`Workspace ${folder.root}`);
+      output.appendLine(pipelines.length ? `Pipelines: ${pipelines.map((p) => path26.relative(folder.root, p.file)).join(", ")}` : "No pipeline files were found.");
+      if (folder.templates.length) output.appendLine(`Templates: ${folder.templates.map((t) => path26.relative(folder.root, t)).join(", ")}`);
+      output.appendLine("");
+      const findings = [
+        ...await checkDocker(pipelines, folder.config, { dockerHost: vscode8.workspace.getConfiguration("azpLocal").get("dockerHost") || void 0, storeDir: folder.store.root }),
+        ...analysePipelines(pipelines, folder.config)
+      ];
+      findings.push({ level: "info", area: "Disk", message: `Run store: ${(folder.store.sizeBytes() / 1024 ** 2).toFixed(1)} MB in ${folder.store.listRuns().length} run(s) at ${folder.store.root}` });
+      if (!vscode8.workspace.isTrusted) findings.push({ level: "warning", area: "Security", message: "The workspace is not trusted: the graph is drawn but nothing can be run." });
+      output.appendLine(renderFindings(findings));
+      output.appendLine("");
+    }
+  };
+  const register = (command, handler) => context.subscriptions.push(vscode8.commands.registerCommand(command, handler));
+  register("azpLocal.showGraph", async (arg, focus) => {
+    const entry = await resolveEntry(arg, "Show the graph of which pipeline?");
+    if (!entry) return;
+    const file = fileOf(arg) ?? vscode8.window.activeTextEditor?.document.uri.fsPath;
+    const fromTemplate = file && !samePath(file, entry.file) ? templateUse(entry.loaded.pipeline, file).focus : void 0;
+    const fromTree = !!arg && typeof arg === "object" && "kind" in arg;
+    panels.show(entry, typeof focus === "string" ? focus : fromTemplate, fromTree ? void 0 : runs.for(entry.file));
+  });
+  register("azpLocal.expand", async (arg) => {
+    const entry = await resolveEntry(arg, "Expand which pipeline?");
+    if (!entry) return;
+    const name = `${path26.basename(entry.file).replace(/\.ya?ml$/i, "")}.final.yml`;
+    const uri = vscode8.Uri.from({ scheme: EXPANDED_SCHEME, path: `/${name}`, query: new URLSearchParams({ file: entry.file }).toString() });
+    const doc = await vscode8.workspace.openTextDocument(uri);
+    await vscode8.languages.setTextDocumentLanguage(doc, "yaml");
+    await vscode8.window.showTextDocument(doc, { preview: true, viewColumn: vscode8.ViewColumn.Beside });
+  });
+  register("azpLocal.run", async (arg) => run(await resolveEntry(arg, "Run which pipeline?"), { kind: "pipeline" }));
+  register("azpLocal.runStage", (arg) => {
+    if ("kind" in arg) return arg.kind === "stage" && run(arg.entry, { kind: "stage", stageId: arg.stage.id });
+    return run(model.entry(arg.file), { kind: "stage", stageId: arg.stageId });
+  });
+  register("azpLocal.runFromStage", (arg) => {
+    if ("kind" in arg) return arg.kind === "stage" && run(arg.entry, { kind: "stage", stageId: arg.stage.id, andLater: true });
+    return run(model.entry(arg.file), { kind: "stage", stageId: arg.stageId, andLater: true });
+  });
+  register("azpLocal.runJob", (arg) => {
+    if ("kind" in arg) return arg.kind === "job" && run(arg.entry, { kind: "job", jobId: arg.job.id });
+    return run(model.entry(arg.file), { kind: "job", jobId: arg.jobId });
+  });
+  register("azpLocal.runStep", (arg) => {
+    if (arg?.kind === "step" && !("synthetic" in arg.step)) run(arg.entry, { kind: "step", jobId: arg.job.id, stepId: arg.step.id });
+  });
+  register("azpLocal.rerunFailed", async (arg) => {
+    if (arg && typeof arg === "object" && "meta" in arg) {
+      const entry2 = model.entry(arg.meta.pipelineFile);
+      if (!entry2) return void vscode8.window.showWarningMessage(`${arg.meta.pipelineFile} is no longer a pipeline in this workspace.`);
+      return run(entry2, { kind: "failed", runId: arg.meta.runId });
+    }
+    const entry = arg ? await resolveEntry(arg, "Re-run the failed jobs of which pipeline?") : (runs.shown && model.entry(runs.shown.pipeline.file)) ?? await resolveEntry(void 0, "Re-run the failed jobs of which pipeline?");
+    if (!entry) return;
+    const fromTree = !!arg && typeof arg === "object" && "kind" in arg;
+    const last = (fromTree ? runs.latestFor(entry) : runs.for(entry.file))?.runId ?? entry.folder.store.listRuns().find((r) => samePath(r.pipelineFile, entry.file))?.runId;
+    if (!last) return void vscode8.window.showInformationMessage("There is no earlier local run of this pipeline.");
+    run(entry, { kind: "failed", runId: last });
+  });
+  register("azpLocal.cancel", () => runs.cancel());
+  register("azpLocal.openShell", (arg) => {
+    if ("kind" in arg) {
+      if (arg.kind !== "job") return;
+      const latest = runs.latestFor(arg.entry);
+      if (!latest) return void vscode8.window.showInformationMessage("The run for this job is no longer available.");
+      return openShell(arg.job.id, latest);
+    }
+    return openShell(arg.jobId);
+  });
+  register("azpLocal.setInputs", async (arg) => {
+    const entry = await resolveEntry(arg, "Set parameters and variables for which pipeline?");
+    if (entry) await setInputs(entry);
+  });
+  register("azpLocal.manageSecrets", () => runs.manageSecrets());
+  register("azpLocal.doctor", doctor);
+  register("azpLocal.refresh", () => {
+    model.refresh();
+    historyTree.refresh();
+  });
+  register("azpLocal.openLog", (arg) => {
+    if ("kind" in arg) {
+      if (arg.kind !== "step") return;
+      const latest = runs.latestFor(arg.entry);
+      if (!latest) return void vscode8.window.showInformationMessage("The run for this step is no longer available.");
+      return openLog(arg.job.id, arg.step.id, latest);
+    }
+    return openLog(arg.jobId, arg.stepId);
+  });
+  register("azpLocal.goToSource", (arg) => {
+    if (!("kind" in arg)) return reveal(arg);
+    if (arg.kind === "stage") return reveal(arg.stage.src);
+    if (arg.kind === "job") return reveal(arg.job.src);
+    if (arg.kind === "step" && !("synthetic" in arg.step)) return reveal(arg.step.src);
+    return void 0;
+  });
+  register("azpLocal.openRun", (node) => {
+    const shown2 = runs.open(node.folder, node.meta);
+    const entry = shown2 && model.entry(shown2.pipeline.file);
+    if (entry) panels.show(entry, void 0, shown2);
+  });
+  register("azpLocal.deleteRun", (node) => {
+    if (runs.active?.runId === node.meta.runId && samePath(runs.active.folder.root, node.folder.root)) {
+      return void vscode8.window.showInformationMessage("The active run cannot be deleted until it has finished.");
+    }
+    node.folder.store.deleteRun(node.meta.runId);
+    runs.forget(node.meta.runId, node.folder);
+    historyTree.refresh();
+  });
+  register("azpLocal.clearRuns", async () => {
+    if (runs.running) return void vscode8.window.showInformationMessage("A run is in progress; delete runs when it has finished.");
+    const count = model.folders.reduce((n, folder) => n + folder.store.listRuns().length, 0);
+    if (count === 0) return;
+    const choice = await vscode8.window.showWarningMessage(`Delete ${count} local run(s), with their logs and artifacts? Later runs will have no earlier results to reuse.`, { modal: true }, "Delete");
+    if (choice !== "Delete") return;
+    if (runs.running) return void vscode8.window.showInformationMessage("A run is in progress; delete runs when it has finished.");
+    for (const folder of model.folders) for (const meta of folder.store.listRuns()) folder.store.deleteRun(meta.runId);
+    runs.clearHistory();
+    historyTree.refresh();
+  });
+  const taskFor = (definition, scope, name) => createPipelineTask(definition, scope, name, model, runs);
   context.subscriptions.push(
     model,
     runs,
@@ -24137,29 +24144,29 @@ Result: ${event.result}`);
     output,
     expandedChanged,
     new Diagnostics(model, runs),
-    vscode7.window.createTreeView("azpLocal.pipelines", { treeDataProvider: pipelinesTree, showCollapseAll: true }),
-    vscode7.window.registerTreeDataProvider("azpLocal.history", historyTree),
-    vscode7.workspace.registerTextDocumentContentProvider(LOG_SCHEME, logs),
-    vscode7.workspace.registerTextDocumentContentProvider(EXPANDED_SCHEME, expandedProvider),
-    vscode7.languages.registerFoldingRangeProvider({ scheme: LOG_SCHEME }, logs),
-    vscode7.languages.registerDocumentLinkProvider({ scheme: LOG_SCHEME }, logs),
-    vscode7.languages.registerCodeLensProvider([{ scheme: "file", pattern: "**/*.{yml,yaml}" }], new PipelineLenses(model)),
-    vscode7.window.onDidChangeActiveTextEditor(updateEditorContext),
+    vscode8.window.createTreeView("azpLocal.pipelines", { treeDataProvider: pipelinesTree, showCollapseAll: true }),
+    vscode8.window.registerTreeDataProvider("azpLocal.history", historyTree),
+    vscode8.workspace.registerTextDocumentContentProvider(LOG_SCHEME, logs),
+    vscode8.workspace.registerTextDocumentContentProvider(EXPANDED_SCHEME, expandedProvider),
+    vscode8.languages.registerFoldingRangeProvider({ scheme: LOG_SCHEME }, logs),
+    vscode8.languages.registerDocumentLinkProvider({ scheme: LOG_SCHEME }, logs),
+    vscode8.languages.registerCodeLensProvider([{ scheme: "file", pattern: "**/*.{yml,yaml}" }], new PipelineLenses(model)),
+    vscode8.window.onDidChangeActiveTextEditor(updateEditorContext),
     model.onDidChange(updateEditorContext),
-    vscode7.tasks.registerTaskProvider("azp-local", {
+    vscode8.tasks.registerTaskProvider("azp-local", {
       provideTasks: () => model.folders.flatMap((folder) => {
-        const scope = vscode7.workspace.workspaceFolders?.find((wf) => samePath(wf.uri.fsPath, folder.root)) ?? vscode7.TaskScope.Workspace;
+        const scope = vscode8.workspace.workspaceFolders?.find((wf) => samePath(wf.uri.fsPath, folder.root)) ?? vscode8.TaskScope.Workspace;
         return [...folder.pipelines.values()].map((entry) => {
-          const relative12 = path25.relative(folder.root, entry.file).split(path25.sep).join("/");
+          const relative12 = path26.relative(folder.root, entry.file).split(path26.sep).join("/");
           return taskFor({ type: "azp-local", pipeline: relative12 }, scope, `Run ${relative12}`);
         });
       }),
-      resolveTask: (task) => taskFor(task.definition, task.scope ?? vscode7.TaskScope.Workspace, task.name)
+      resolveTask: (task) => taskFor(task.definition, task.scope ?? vscode8.TaskScope.Workspace, task.name)
     })
   );
-  if (model.entries().length > 0 && !vscode7.extensions.getExtension(COMPANION) && !context.globalState.get("azpLocal.suggestedCompanion")) {
+  if (model.entries().length > 0 && !vscode8.extensions.getExtension(COMPANION) && !context.globalState.get("azpLocal.suggestedCompanion")) {
     void context.globalState.update("azpLocal.suggestedCompanion", true);
-    void vscode7.window.showInformationMessage("Pipelines (local) draws and runs pipelines. For YAML IntelliSense and schema validation, Microsoft\u2019s Azure Pipelines extension is a good companion.", "Show it").then((choice) => choice && vscode7.commands.executeCommand("extension.open", COMPANION));
+    void vscode8.window.showInformationMessage("Pipelines (local) draws and runs pipelines. For YAML IntelliSense and schema validation, Microsoft\u2019s Azure Pipelines extension is a good companion.", "Show it").then((choice) => choice && vscode8.commands.executeCommand("extension.open", COMPANION));
   }
   return { model, runs };
 }

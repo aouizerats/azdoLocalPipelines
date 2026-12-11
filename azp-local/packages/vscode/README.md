@@ -33,6 +33,39 @@ A run can also be a VS Code task:
 { "type": "azp-local", "pipeline": "azure-pipelines.yml", "job": "build", "label": "pipeline: build" }
 ```
 
+By default, tasks return exit code 3 for `succeededWithGaps`, which stops sequential dependencies. Set `"allowGaps": true` on each task that may finish with gaps to return 0 for that result. Gap warnings and the run result remain unchanged; actual failures, cancellations and runs that could not start still return nonzero.
+
+For example, in `.vscode/tasks.json`:
+
+```jsonc
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "pipeline: build",
+      "type": "azp-local",
+      "pipeline": "azure-pipelines.yml",
+      "stage": "Build",
+      "allowGaps": true
+    },
+    {
+      "label": "pipeline: deploy",
+      "type": "azp-local",
+      "pipeline": "azure-pipelines.yml",
+      "stage": "Deploy",
+      "allowGaps": true
+    },
+    {
+      "label": "pipeline: sequential",
+      "dependsOn": ["pipeline: build", "pipeline: deploy"],
+      "dependsOrder": "sequence"
+    }
+  ]
+}
+```
+
+Keep dependent local runs sequential: the extension permits only one active run. This per-task option does not change the CLI, which has its own `--allow-gaps` flag.
+
 ## How a local run differs from Azure DevOps
 
 A local pass means the steps work here. It does not satisfy a branch policy, and it does not prove the run passes on Azure DevOps.

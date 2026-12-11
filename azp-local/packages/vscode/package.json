@@ -431,6 +431,11 @@
           "job": {
             "type": "string",
             "description": "Run only this job. Use job.leg for one matrix leg."
+          },
+          "allowGaps": {
+            "type": "boolean",
+            "default": false,
+            "description": "Return exit code 0 instead of 3 for succeededWithGaps so sequential tasks can continue. Gap warnings remain visible; failures and cancellations still return a nonzero exit code."
           }
         }
       }

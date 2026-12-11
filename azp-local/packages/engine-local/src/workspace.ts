@@ -16,6 +16,8 @@ export interface FileEntry {
   rel: string;
   /** Unix mode, when it is known (from the git index). */
   mode?: number;
+  /** Source modification time, when it needs to be preserved. */
+  mtime?: Date;
 }
 
 export interface WorkspaceListing {
@@ -31,7 +33,7 @@ function git(cwd: string, args: string[]): Promise<string | undefined> {
   });
 }
 
-function walkAll(root: string, dir: string, out: FileEntry[], prefix: string): void {
+function walkAll(root: string, dir: string, out: FileEntry[], prefix: string, preserveTimestamps = false): void {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -40,8 +42,12 @@ function walkAll(root: string, dir: string, out: FileEntry[], prefix: string): v
   }
   for (const entry of entries) {
     const abs = path.join(dir, entry.name);
-    if (entry.isDirectory()) walkAll(root, abs, out, prefix);
-    else if (entry.isFile()) out.push({ abs, rel: prefix + path.relative(root, abs).split(path.sep).join('/') });
+    if (entry.isDirectory()) walkAll(root, abs, out, prefix, preserveTimestamps);
+    else if (entry.isFile()) {
+      const file: FileEntry = { abs, rel: prefix + path.relative(root, abs).split(path.sep).join('/') };
+      if (preserveTimestamps) file.mtime = fs.statSync(abs).mtime;
+      out.push(file);
+    }
   }
 }
 
@@ -104,9 +110,9 @@ export async function listWorkspaceFiles(root: string, includeGitDir = true): Pr
   return { files, source: 'git', normaliseEol: process.platform === 'win32' && autocrlf === 'true' };
 }
 
-export function listDirectory(dir: string): FileEntry[] {
+export function listDirectory(dir: string, preserveTimestamps = false): FileEntry[] {
   const out: FileEntry[] = [];
-  walkAll(dir, dir, out, '');
+  walkAll(dir, dir, out, '', preserveTimestamps);
   return out;
 }
 
@@ -135,7 +141,7 @@ export function packFiles(files: FileEntry[], normaliseEol = false): Readable {
         continue; // unreadable or vanished: leave it out, as a failed read would in a checkout of the working tree
       }
       await new Promise<void>((resolve, reject) => {
-        pack.entry({ name: entry.rel, size: prepared.data.length, mode: prepared.mode, mtime: new Date() }, prepared.data, (err) =>
+        pack.entry({ name: entry.rel, size: prepared.data.length, mode: prepared.mode, mtime: entry.mtime ?? new Date() }, prepared.data, (err) =>
           err ? reject(err) : resolve(),
         );
       });
@@ -174,7 +180,7 @@ export async function renameWithRetry(from: string, to: string, options: { exist
  * requested path in its own name; `strip` removes that first component.
  * Symbolic links are not recreated: they are reported back to the caller.
  */
-export async function extractTar(stream: Readable, destDir: string, strip: boolean): Promise<{ files: number; skippedLinks: number }> {
+export async function extractTar(stream: Readable, destDir: string, strip: boolean, preserveTimestamps = false): Promise<{ files: number; skippedLinks: number }> {
   const extract = tar.extract();
   let files = 0;
   let skippedLinks = 0;
@@ -192,8 +198,13 @@ export async function extractTar(stream: Readable, destDir: string, strip: boole
           pipelineCallback(body, out, (error) => {
             resolve();
             if (error) return next(error);
-            files++;
-            next();
+            try {
+              if (preserveTimestamps && header.mtime) fs.utimesSync(target, header.mtime, header.mtime);
+              files++;
+              next();
+            } catch (writeError) {
+              next(writeError instanceof Error ? writeError : new Error(String(writeError)));
+            }
           });
         });
       } else {

@@ -63,7 +63,7 @@ export interface JobBackend {
   /** Copies host files into a folder of the backend. */
   copyIn(files: FileEntry[], dest: string, normaliseEol?: boolean): Promise<void>;
   /** Copies a file or folder of the backend to a host folder. Undefined when the source does not exist. */
-  copyOut(src: string, hostDir: string): Promise<{ files: number; skippedLinks: number } | undefined>;
+  copyOut(src: string, hostDir: string, preserveTimestamps?: boolean): Promise<{ files: number; skippedLinks: number } | undefined>;
   /** Files below a folder, relative, with forward slashes. node_modules and .git are not descended into. */
   listFiles(dir: string): Promise<string[]>;
   cacheSave(src: string, entryBase: string): Promise<boolean>;
@@ -221,7 +221,7 @@ export class ContainerBackend implements JobBackend {
   }
 
   async writeFile(file: string, content: string | Buffer, mode = 0o644): Promise<void> {
-    await this.docker.putArchive(this.id, path.posix.dirname(file), packBuffer(path.posix.basename(file), content, mode));
+    await this.docker.putArchive(this.id, path.posix.dirname(file), () => packBuffer(path.posix.basename(file), content, mode));
   }
 
   async readFile(file: string): Promise<Buffer | undefined> {
@@ -231,15 +231,15 @@ export class ContainerBackend implements JobBackend {
 
   async copyIn(files: FileEntry[], dest: string, normaliseEol = false): Promise<void> {
     await this.mkdirp(dest);
-    await this.docker.putArchive(this.id, dest, packFiles(files, normaliseEol));
+    await this.docker.putArchive(this.id, dest, () => packFiles(files, normaliseEol));
   }
 
-  async copyOut(src: string, hostDir: string): Promise<{ files: number; skippedLinks: number } | undefined> {
+  async copyOut(src: string, hostDir: string, preserveTimestamps = false): Promise<{ files: number; skippedLinks: number } | undefined> {
     const isDir = await this.isDirectory(src);
     const stream = await this.docker.getArchive(this.id, src);
     if (!stream) return undefined;
     fs.mkdirSync(hostDir, { recursive: true });
-    return extractTar(stream, hostDir, isDir);
+    return extractTar(stream, hostDir, isDir, preserveTimestamps);
   }
 
   async listFiles(dir: string): Promise<string[]> {
@@ -270,7 +270,7 @@ export class ContainerBackend implements JobBackend {
     if (!fs.existsSync(file)) return false;
     const parent = path.posix.dirname(dest);
     await this.mkdirp(parent);
-    await this.docker.putArchive(this.id, parent, fs.createReadStream(file));
+    await this.docker.putArchive(this.id, parent, () => fs.createReadStream(file));
     return true;
   }
 
@@ -437,18 +437,25 @@ export class HostBackend implements JobBackend {
         fs.copyFileSync(file.abs, target);
       } catch {
         /* unreadable or vanished: left out */
+        continue;
       }
+      if (file.mtime) fs.utimesSync(target, file.mtime, file.mtime);
     }
   }
 
-  async copyOut(src: string, hostDir: string): Promise<{ files: number; skippedLinks: number } | undefined> {
+  async copyOut(src: string, hostDir: string, preserveTimestamps = false): Promise<{ files: number; skippedLinks: number } | undefined> {
     if (!fs.existsSync(src)) return undefined;
     fs.mkdirSync(hostDir, { recursive: true });
     if (fs.statSync(src).isDirectory()) {
-      fs.cpSync(src, hostDir, { recursive: true });
+      fs.cpSync(src, hostDir, { recursive: true, preserveTimestamps });
       return { files: listDirectory(hostDir).length, skippedLinks: 0 };
     }
-    fs.copyFileSync(src, path.join(hostDir, path.basename(src)));
+    const target = path.join(hostDir, path.basename(src));
+    fs.copyFileSync(src, target);
+    if (preserveTimestamps) {
+      const mtime = fs.statSync(src).mtime;
+      fs.utimesSync(target, mtime, mtime);
+    }
     return { files: 1, skippedLinks: 0 };
   }
 

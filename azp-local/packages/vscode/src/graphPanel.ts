@@ -172,7 +172,7 @@ export class GraphPanels implements vscode.Disposable {
           state.selected = undefined;
           return this.actions.run(current, message.selection);
         case 'cancel':
-          return void this.runs.cancel();
+          return void this.runs.cancel(this.runFor(state, current));
         case 'shell':
           return this.actions.openShell(message.jobId, this.runFor(state, current));
         case 'reveal': {

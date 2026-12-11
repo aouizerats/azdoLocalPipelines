@@ -367,10 +367,10 @@
           "description": "Which engine runs a pipeline. This build has the local engine only."
         },
         "azpLocal.maxParallelJobs": {
-          "type": "number",
+          "type": "integer",
           "default": 2,
           "minimum": 1,
-          "description": "How many jobs run at the same time."
+          "description": "Maximum active jobs across all pipeline runs and within each run."
         },
         "azpLocal.keepContainersOnFailure": {
           "type": "boolean",

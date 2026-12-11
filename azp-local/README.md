@@ -68,12 +68,14 @@ code --install-extension packages/vscode/azp-local-0.1.0.vsix
 ```
 azp-local graph  [file]            stages, jobs and steps, as text or --json
 azp-local expand [file]            the YAML after template expansion
-azp-local run    [file] [options]  --stage, --from-stage, --job, --step job:step, --rerun-failed
+azp-local run    [file ...] [options]  --stage, --from-stage, --job, --step job:step, --rerun-failed
 azp-local doctor                   Docker, images, disk, and what needs a decision
 azp-local runs                     past local runs
 ```
 
 `azp-local run` exits 0 on success, 1 on failure, 3 when everything that ran passed but something could not run locally (`--allow-gaps` turns that into 0), and 130 when canceled.
+
+Pass multiple pipeline files to one `run` command to run different pipelines concurrently. `--max-parallel <n>` caps active jobs across all pipelines and within each pipeline (default 2). A pipeline file can only have one active run at a time; stage/job/step selection and `--rerun-failed` apply to one pipeline.
 
 Secrets for variable groups come from `AZP_SECRET_<NAME>` environment variables, a `--secrets` file kept outside the repository, or a prompt.
 
@@ -110,4 +112,4 @@ Job container images can use runtime expressions and variables populated from de
 - `CopyFiles@2` supports relative file patterns, exclusions, flattening, overwrite, and timestamp preservation. Cleaning the target, retries, and absolute or parent-relative patterns are not supported.
 - Doctor does not yet list commands a pipeline calls that the image lacks.
 - Reusing an earlier job result does not check whether the YAML changed since.
-- Multi-root workspaces are handled per folder; one run at a time.
+- Different pipeline files can run concurrently in VS Code; a pipeline file cannot be started again until its active run finishes. `azpLocal.maxParallelJobs` caps active jobs across all runs. The CLI accepts multiple pipeline files in one `run` command and applies the same cap with `--max-parallel`.

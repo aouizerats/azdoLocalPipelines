@@ -1,4 +1,4 @@
-export { LocalEngine, type LocalEngineOptions } from './engine';
+export { JobConcurrencyLimiter, LocalEngine, type LocalEngineOptions } from './engine';
 export type { EngineSettings } from './context';
 export { DockerClient, DockerError, candidateEndpoints, parseDockerHost } from './docker';
 export { checkDocker } from './doctor';

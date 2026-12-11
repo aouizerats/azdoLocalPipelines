@@ -20,7 +20,7 @@ import {
   type Selection,
   type TestSummary,
 } from '@azp-local/core';
-import { LocalEngine } from '@azp-local/engine-local';
+import { JobConcurrencyLimiter, LocalEngine } from '@azp-local/engine-local';
 import { samePath, type FolderState, type PipelineEntry, type WorkspaceModel } from './model';
 
 export interface ShownRun {
@@ -41,7 +41,7 @@ export const formatLogLine = (at: number, line: string) => `${new Date(at).toISO
 
 export class RunController implements vscode.Disposable {
   shown?: ShownRun;
-  active?: ShownRun;
+  readonly activeRuns = new Set<ShownRun>();
   private readonly latest = new Map<string, ShownRun | undefined>();
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
@@ -51,6 +51,8 @@ export class RunController implements vscode.Disposable {
   readonly onDidFinish = this.finished.event;
   private readonly status: vscode.StatusBarItem;
   private readonly tests: vscode.TestController;
+  private readonly jobLimiter: JobConcurrencyLimiter;
+  private promptQueue = Promise.resolve();
   private timer?: NodeJS.Timeout;
 
   constructor(
@@ -60,12 +62,13 @@ export class RunController implements vscode.Disposable {
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
     this.status.command = 'azpLocal.cancel';
     this.tests = vscode.tests.createTestController('azpLocal.results', 'Pipelines (local)');
+    this.jobLimiter = new JobConcurrencyLimiter(vscode.workspace.getConfiguration('azpLocal').get<number>('maxParallelJobs', 2));
     model.onDidChange(() => this.latest.clear());
   }
 
   dispose(): void {
     if (this.timer) clearTimeout(this.timer);
-    void this.active?.session?.cancel();
+    for (const run of this.activeRuns) void run.session?.cancel();
     this.status.dispose();
     this.tests.dispose();
     this.changed.dispose();
@@ -74,7 +77,11 @@ export class RunController implements vscode.Disposable {
   }
 
   get running(): boolean {
-    return !!this.active?.live;
+    return this.activeRuns.size > 0;
+  }
+
+  get active(): ShownRun | undefined {
+    return [...this.activeRuns].at(-1);
   }
 
   /** The run to draw for a pipeline file, when there is one. */
@@ -84,7 +91,8 @@ export class RunController implements vscode.Disposable {
 
   /** The latest run of a pipeline, independently of the run selected for the graph. */
   latestFor(entry: PipelineEntry): ShownRun | undefined {
-    if (this.active && samePath(this.active.folder.root, entry.folder.root) && samePath(this.active.pipeline.file, entry.file)) return this.active;
+    const active = [...this.activeRuns].find((run) => samePath(run.folder.root, entry.folder.root) && samePath(run.pipeline.file, entry.file));
+    if (active) return active;
     const key = `${path.normalize(entry.folder.root).toLowerCase()}\0${path.normalize(entry.file).toLowerCase()}`;
     if (!this.latest.has(key)) {
       const meta = entry.folder.store.listRuns().filter((run) => samePath(run.pipelineFile, entry.file))
@@ -106,6 +114,24 @@ export class RunController implements vscode.Disposable {
     }, 120);
   }
 
+  private prompt<T>(action: () => Promise<T>): Promise<T> {
+    const pending = this.promptQueue.then(action);
+    this.promptQueue = pending.then(() => undefined, () => undefined);
+    return pending;
+  }
+
+  private updateStatus(): void {
+    const active = [...this.activeRuns];
+    void vscode.commands.executeCommand('setContext', 'azpLocal.running', active.length > 0);
+    if (active.length === 0) {
+      this.status.hide();
+      return;
+    }
+    this.status.text = `$(sync~spin) ${active.length} pipeline${active.length === 1 ? '' : 's'} running`;
+    this.status.tooltip = `${active.map((run) => `${run.folder.name}: ${path.relative(run.folder.root, run.pipeline.file)}`).join('\n')}\nClick to cancel a running pipeline.`;
+    this.status.show();
+  }
+
   private secretKey(folder: FolderState, name: string, group?: string): string {
     return `azpLocal:${folder.root.toLowerCase()}:${group ?? ''}/${name}`;
   }
@@ -114,15 +140,19 @@ export class RunController implements vscode.Disposable {
     const key = this.secretKey(folder, name, group);
     const stored = await this.context.secrets.get(key);
     if (stored !== undefined) return stored;
-    const value = await vscode.window.showInputBox({
-      title: `Secret '${name}'${group ? ` of variable group '${group}'` : ''}`,
-      prompt: 'Kept in the operating system keychain, never in the workspace. Leave empty to run without it.',
-      password: true,
-      ignoreFocusOut: true,
+    return this.prompt(async () => {
+      const current = await this.context.secrets.get(key);
+      if (current !== undefined) return current;
+      const value = await vscode.window.showInputBox({
+        title: `Secret '${name}'${group ? ` of variable group '${group}'` : ''}`,
+        prompt: 'Kept in the operating system keychain, never in the workspace. Leave empty to run without it.',
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (!value) return undefined;
+      await this.context.secrets.store(key, value);
+      return value;
     });
-    if (!value) return undefined;
-    await this.context.secrets.store(key, value);
-    return value;
   }
 
   async manageSecrets(): Promise<void> {
@@ -160,20 +190,23 @@ export class RunController implements vscode.Disposable {
     if (this.context.globalState.get<string>(key) === fingerprint) return true;
     const always = 'Allow for this repository';
     const once = 'Allow this run';
-    const choice = await vscode.window.showWarningMessage(
-      `.azp-local.yml in ${folder.name} weakens the isolation of this run`,
-      {
-        modal: true,
-        detail: [
-          ...risks.map((r) => `• ${r.message}`),
-          '',
-          'This file is part of the repository, so anyone who can change the repository can change these settings. Allow them only if you wrote them or have checked them.',
-          `"${always}" is remembered until any of these settings change.`,
-        ].join('\n'),
-      },
-      always,
-      once,
-    );
+    const choice = await this.prompt(async () => {
+      if (this.context.globalState.get<string>(key) === fingerprint) return always;
+      return vscode.window.showWarningMessage(
+        `.azp-local.yml in ${folder.name} weakens the isolation of this run`,
+        {
+          modal: true,
+          detail: [
+            ...risks.map((r) => `• ${r.message}`),
+            '',
+            'This file is part of the repository, so anyone who can change the repository can change these settings. Allow them only if you wrote them or have checked them.',
+            `"${always}" is remembered until any of these settings change.`,
+          ].join('\n'),
+        },
+        always,
+        once,
+      );
+    });
     if (choice === always) await this.context.globalState.update(key, fingerprint);
     return choice === always || choice === once;
   }
@@ -183,9 +216,9 @@ export class RunController implements vscode.Disposable {
       void vscode.window.showWarningMessage('Running a pipeline executes code from this repository. Trust the workspace first; the graph stays available without it.');
       return undefined;
     }
-    if (this.running) {
-      const choice = await vscode.window.showWarningMessage('A local run is already in progress.', 'Cancel it');
-      if (choice) await this.cancel();
+    const duplicate = [...this.activeRuns].find((run) => samePath(run.folder.root, entry.folder.root) && samePath(run.pipeline.file, entry.file));
+    if (duplicate) {
+      void vscode.window.showInformationMessage(`A run of ${path.relative(entry.folder.root, entry.file)} is already in progress.`);
       return undefined;
     }
     // Plan from what the editor shows now, unsaved changes included.
@@ -200,6 +233,7 @@ export class RunController implements vscode.Disposable {
     const { folder } = entry;
     const store = folder.store;
     const settings = vscode.workspace.getConfiguration('azpLocal');
+    this.jobLimiter.setLimit(settings.get<number>('maxParallelJobs', 2));
     const inputs = this.model.inputs(entry.file);
     const buildId = store.nextBuildId();
     const buildNumber = formatBuildNumber(pipeline.name, new Date(), buildId, (base) => store.revision(base), fresh.loaded.staticVariables);
@@ -215,6 +249,7 @@ export class RunController implements vscode.Disposable {
       homeDir: this.context.globalStorageUri.fsPath,
       dockerHost: settings.get<string>('dockerHost') || undefined,
       maxParallelJobs: settings.get<number>('maxParallelJobs', 2),
+      jobLimiter: this.jobLimiter,
       keepContainersOnFailure: settings.get<boolean>('keepContainersOnFailure', false),
       matchHostedHardware: settings.get<boolean>('matchHostedHardware', false),
       counter: (prefix, seed) => store.counter(prefix, seed),
@@ -230,7 +265,7 @@ export class RunController implements vscode.Disposable {
       config: folder.config,
       hooks: {
         getSecret: (name, group) => this.getSecret(folder, name, group),
-        confirm: async (message) => (await vscode.window.showWarningMessage(message, { modal: true }, 'Run it')) === 'Run it',
+        confirm: async (message) => (await this.prompt(() => Promise.resolve(vscode.window.showWarningMessage(message, { modal: true }, 'Run it')))) === 'Run it',
         approveIsolation: (risks, fingerprint) => this.approveIsolation(folder, risks, fingerprint),
       },
       onEvent: (event) => {
@@ -240,20 +275,16 @@ export class RunController implements vscode.Disposable {
     });
     shown.runId = session.runId;
     shown.session = session;
-    this.active = shown;
+    this.activeRuns.add(shown);
     this.shown = shown;
     this.latest.clear();
-    void vscode.commands.executeCommand('setContext', 'azpLocal.running', true);
-    this.status.text = `$(sync~spin) Pipeline ${shown.selection}`;
-    this.status.tooltip = 'A local pipeline run is in progress. Click to cancel.';
-    this.status.show();
+    this.updateStatus();
     this.changed.fire();
 
     const outcome = await session.done;
     shown.live = false;
-    this.active = undefined;
-    void vscode.commands.executeCommand('setContext', 'azpLocal.running', false);
-    this.status.hide();
+    this.activeRuns.delete(shown);
+    this.updateStatus();
     this.changed.fire();
     this.finished.fire(shown);
     void this.announce(shown, outcome);
@@ -293,16 +324,29 @@ export class RunController implements vscode.Disposable {
     }
   }
 
-  async cancel(): Promise<void> {
-    if (!this.active?.session || !this.active.live) return;
-    this.status.text = '$(debug-stop) Canceling pipeline run';
-    await this.active.session.cancel();
+  async cancel(target?: ShownRun | PipelineEntry): Promise<void> {
+    const active = [...this.activeRuns];
+    const shown = target && 'live' in target
+      ? target
+      : target
+        ? active.find((run) => samePath(run.folder.root, target.folder.root) && samePath(run.pipeline.file, target.file))
+        : undefined;
+    const selected = shown ?? (active.length === 1
+      ? active[0]
+      : (await vscode.window.showQuickPick(
+          active.map((run) => ({ label: path.relative(run.folder.root, run.pipeline.file), description: run.folder.name, run })),
+          { placeHolder: 'Cancel which running pipeline?' },
+        ))?.run);
+    if (!selected?.session || !selected.live) return;
+    this.status.text = `$(debug-stop) Canceling ${path.relative(selected.folder.root, selected.pipeline.file)}`;
+    await selected.session.cancel();
   }
 
   /** Shows a past run: its graph state and logs are restored from the run store. */
   open(folder: FolderState, meta: RunMeta): ShownRun | undefined {
-    if (this.active?.runId === meta.runId && samePath(this.active.folder.root, folder.root)) {
-      this.shown = this.active;
+    const active = [...this.activeRuns].find((run) => run.runId === meta.runId && samePath(run.folder.root, folder.root));
+    if (active) {
+      this.shown = active;
       this.changed.fire();
       return this.shown;
     }
@@ -339,7 +383,7 @@ export class RunController implements vscode.Disposable {
   }
 
   logText(jobId: string, stepId: string, runId = this.shown?.runId, folderRoot = this.shown?.folder.root): string {
-    const run = [this.active, this.shown].find((item) => item && item.runId === runId && (!folderRoot || samePath(item.folder.root, folderRoot)));
+    const run = [...this.activeRuns, this.shown].find((item) => item && item.runId === runId && (!folderRoot || samePath(item.folder.root, folderRoot)));
     if (run) {
       const live = run.logs.get(logKey(jobId, stepId));
       if (live) return `${live.join('\n')}\n`;

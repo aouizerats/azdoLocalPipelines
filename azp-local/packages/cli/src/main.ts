@@ -33,14 +33,14 @@ import {
   type RunEvent,
   type Selection,
 } from '@azp-local/core';
-import { LocalEngine, checkDocker } from '@azp-local/engine-local';
+import { JobConcurrencyLimiter, LocalEngine, checkDocker } from '@azp-local/engine-local';
 
 const HELP = `azp-local - draw and run Azure Pipelines YAML on this machine
 
 Usage
   azp-local graph  [file]            Print stages, jobs and steps as the portal lays them out
   azp-local expand [file]            Print the YAML after template expansion (the local finalYaml)
-  azp-local run    [file] [options]  Run the pipeline, a stage, a job or part of a job
+  azp-local run    [file ...] [options]  Run one or more pipelines, or select part of one
   azp-local doctor                   Check Docker, images, disk and what needs a decision in .azp-local.yml
   azp-local runs                     List past local runs
 
@@ -62,7 +62,7 @@ Inputs
                           before. Without it, such a run asks in a terminal and is refused elsewhere.
 
 Engine
-  --max-parallel <n>      Jobs to run at once (default 2)
+  --max-parallel <n>      Active jobs across all pipelines and within each pipeline (default 2)
   --keep-on-failure       Keep the container of a failed job for debugging
   --match-hosted-hardware Limit containers to 2 CPUs and 7 GB, as hosted agents have
   --docker-host <url>     npipe://, unix:// or tcp:// address of the Docker daemon
@@ -73,6 +73,10 @@ Common
   --store <dir>           Where runs, artifacts and caches are kept
   --json                  graph: print the model as JSON
   --quiet                 run: print step results only, not their output
+
+Pass multiple pipeline files to one run command to run them concurrently:
+  azp-local run ci.yml release.yml --max-parallel 4
+Stage/job/step selection and --rerun-failed apply to one pipeline at a time.
 `;
 
 interface Args {
@@ -187,8 +191,10 @@ function load(ws: Workspace, args: Args): LoadedPipeline {
   return loaded;
 }
 
+let promptQueue = Promise.resolve();
+
 function ask(question: string, hidden = false): Promise<string> {
-  return new Promise((resolve) => {
+  const pending = promptQueue.then(() => new Promise<string>((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
     if (hidden) {
       // Do not echo what is typed for a secret.
@@ -207,7 +213,9 @@ function ask(question: string, hidden = false): Promise<string> {
       if (hidden) process.stdout.write('\n');
       resolve(answer);
     });
-  });
+  }));
+  promptQueue = pending.then(() => undefined, () => undefined);
+  return pending;
 }
 
 /**
@@ -272,8 +280,15 @@ function resolveSelection(pipeline: Pipeline, args: Args, store: RunStore): Sele
   return selectByName(pipeline, { step: flag('step'), job: flag('job'), stage: flag('stage'), fromStage: flag('from-stage') });
 }
 
-async function commandRun(ws: Workspace, args: Args): Promise<number> {
-  const loaded = load(ws, args);
+async function commandRun(
+  ws: Workspace,
+  args: Args,
+  sharedLimiter?: JobConcurrencyLimiter,
+  batch = false,
+  prepared?: LoadedPipeline,
+  sharedSecrets?: Map<string, Promise<string | undefined>>,
+): Promise<number> {
+  const loaded = prepared ?? load(ws, args);
   const { pipeline } = loaded;
   if (pipeline.diagnostics.some((d) => d.severity === 'error')) {
     console.error('The pipeline has errors; nothing was run.');
@@ -286,17 +301,21 @@ async function commandRun(ws: Workspace, args: Args): Promise<number> {
   const plan = createPlan(pipeline, selection, { history: store, variables: pairs(args.flags.get('var'), '--var'), buildId, buildNumber });
 
   const flag = (name: string) => args.flags.get(name)?.[0];
+  const maxParallelJobs = Number(flag('max-parallel') ?? 2);
+  if (!Number.isInteger(maxParallelJobs) || maxParallelJobs < 1) throw new Error('--max-parallel must be a positive integer.');
   const yes = args.flags.has('yes');
   const quiet = args.flags.has('quiet');
   const interactive = !!process.stdin.isTTY && !yes;
   const fileSecrets = flag('secrets') ? readSecretsFile(flag('secrets')!, ws.root) : {};
+  const secretPrompts = sharedSecrets ?? new Map<string, Promise<string | undefined>>();
 
   const engine = new LocalEngine({
     imagesDir: imagesDir(),
     cacheDir: store.cacheDir,
     homeDir: ws.home,
     dockerHost: flag('docker-host'),
-    maxParallelJobs: Number(flag('max-parallel') ?? 2),
+    maxParallelJobs,
+    jobLimiter: sharedLimiter ?? new JobConcurrencyLimiter(maxParallelJobs),
     keepContainersOnFailure: args.flags.has('keep-on-failure'),
     matchHostedHardware: args.flags.has('match-hosted-hardware'),
     counter: (prefix, seed) => store.counter(prefix, seed),
@@ -305,7 +324,8 @@ async function commandRun(ws: Workspace, args: Args): Promise<number> {
   const jobName = new Map(pipeline.stages.flatMap((s) => s.jobs).map((j) => [j.id, j.displayName]));
   const stepName = new Map(pipeline.stages.flatMap((s) => s.jobs).flatMap((j) => j.steps.map((s) => [`${j.id}/${s.id}`, s.displayName] as const)));
   const width = Math.min(28, Math.max(...[...jobName.values()].map((n) => n.length)));
-  const tag = (jobId: string) => dim(`${(jobName.get(jobId) ?? jobId).padEnd(width).slice(0, width)} |`);
+  const pipelineTag = batch ? `${path.relative(ws.root, pipeline.file)} | ` : '';
+  const tag = (jobId: string) => dim(`${pipelineTag}${(jobName.get(jobId) ?? jobId).padEnd(width).slice(0, width)} |`);
   const view = new RunView(plan.jobs.map((j) => ({ jobId: j.job.id, action: j.action })));
 
   console.log(bold(`Run ${buildNumber}`) + dim(`  ${describeSelection(pipeline, selection)}, ${path.relative(ws.root, pipeline.file)}`));
@@ -369,8 +389,14 @@ async function commandRun(ws: Workspace, args: Args): Promise<number> {
         if (fromEnv !== undefined) return fromEnv;
         if (fileSecrets[name.toLowerCase()] !== undefined) return fileSecrets[name.toLowerCase()];
         if (!interactive) return undefined;
-        const answer = await ask(`Secret '${name}'${group ? ` (variable group ${group})` : ''}, leave empty to skip: `, true);
-        return answer === '' ? undefined : answer;
+        const key = `${group?.toLowerCase() ?? ''}/${name.toLowerCase()}`;
+        let pending = secretPrompts.get(key);
+        if (!pending) {
+          pending = ask(`Secret '${name}'${group ? ` (variable group ${group})` : ''}, leave empty to skip: `, true)
+            .then((answer) => answer === '' ? undefined : answer);
+          secretPrompts.set(key, pending);
+        }
+        return pending;
       },
       confirm: async (message) => {
         if (yes) {
@@ -398,7 +424,7 @@ async function commandRun(ws: Workspace, args: Args): Promise<number> {
   const outcome = await session.done;
   process.off('SIGINT', onSigint);
 
-  printSummary(pipeline, view, outcome, session.runId, store);
+  printSummary(pipeline, view, outcome, session.runId, store, batch ? path.relative(ws.root, pipeline.file) : undefined);
   // Refused before anything ran: a failure to start, not an interrupted run.
   if (outcome.result === 'canceled' && outcome.gaps[0] === ISOLATION_DECLINED) return 1;
   switch (outcome.result) {
@@ -415,9 +441,40 @@ async function commandRun(ws: Workspace, args: Args): Promise<number> {
   }
 }
 
-function printSummary(pipeline: Pipeline, view: RunView, outcome: { result: JobResult; gaps: string[] }, runId: string, store: RunStore): void {
+async function commandRunBatch(ws: Workspace, args: Args): Promise<number> {
+  if (['stage', 'from-stage', 'job', 'step', 'rerun-failed'].some((name) => args.flags.has(name))) {
+    throw new Error('Stage/job/step selection and --rerun-failed apply to one pipeline at a time.');
+  }
+  const files = args.positional.map((file) => path.resolve(ws.root, file));
+  const unique = new Set(files.map((file) => process.platform === 'win32' ? file.toLowerCase() : file));
+  if (unique.size !== files.length) throw new Error('The same pipeline file was listed more than once.');
+  const maxParallelJobs = Number(args.flags.get('max-parallel')?.[0] ?? 2);
+  if (!Number.isInteger(maxParallelJobs) || maxParallelJobs < 1) throw new Error('--max-parallel must be a positive integer.');
+  const prepared = files.map((file) => load(ws, { ...args, positional: [file] }));
+  if (prepared.some(({ pipeline }) => pipeline.diagnostics.some((d) => d.severity === 'error'))) {
+    console.error('At least one pipeline has errors; nothing was run.');
+    return 1;
+  }
+  const limiter = new JobConcurrencyLimiter(maxParallelJobs);
+  const secretPrompts = new Map<string, Promise<string | undefined>>();
+  console.log(`Running ${files.length} pipelines with at most ${maxParallelJobs} active job(s).\n`);
+  const results = await Promise.all(
+    files.map((file, index) =>
+      commandRun(ws, { ...args, positional: [file] }, limiter, true, prepared[index], secretPrompts)
+        .catch((err: Error) => {
+          console.error(paint(31, `error  ${err.message}`));
+          return 1;
+        }),
+    ),
+  );
+  if (results.includes(130)) return 130;
+  if (results.includes(1)) return 1;
+  return results.includes(3) ? 3 : 0;
+}
+
+function printSummary(pipeline: Pipeline, view: RunView, outcome: { result: JobResult; gaps: string[] }, runId: string, store: RunStore, label?: string): void {
   const took = view.startedAt && view.finishedAt ? formatDuration(view.finishedAt - view.startedAt) : '';
-  console.log(`\n${bold('Summary')}  ${runId}${view.buildNumber ? `  build ${view.buildNumber}` : ''}  ${took}`);
+  console.log(`\n${bold('Summary')}  ${runId}${label ? `  ${label}` : ''}${view.buildNumber ? `  build ${view.buildNumber}` : ''}  ${took}`);
   for (const stage of pipeline.stages) {
     const jobs = stage.jobs.filter((j) => view.jobs.get(j.id)?.state !== 'omitted');
     if (jobs.length === 0) continue;
@@ -469,7 +526,7 @@ async function main(argv: string[]): Promise<number> {
       return loaded.pipeline.diagnostics.some((d) => d.severity === 'error') ? 1 : 0;
     }
     case 'run':
-      return commandRun(ws, args);
+      return args.positional.length > 1 ? commandRunBatch(ws, args) : commandRun(ws, args);
     case 'doctor': {
       const files = args.positional[0] ? [path.resolve(ws.root, args.positional[0])] : discoverPipelines(ws.root, ws.config).pipelines;
       console.log(`Workspace ${ws.root}`);

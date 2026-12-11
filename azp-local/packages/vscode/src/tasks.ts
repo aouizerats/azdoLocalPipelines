@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { selectByName } from '@azp-local/core';
-import { samePath, type WorkspaceModel } from './model';
+import { samePath, type PipelineEntry, type WorkspaceModel } from './model';
 import type { RunController } from './runs';
 
 export function createPipelineTask(
@@ -19,10 +19,11 @@ export function createPipelineTask(
     new vscode.CustomExecution(async (resolved): Promise<vscode.Pseudoterminal> => {
       const write = new vscode.EventEmitter<string>();
       const close = new vscode.EventEmitter<number>();
+      let cancelEntry: PipelineEntry | undefined;
       return {
         onDidWrite: write.event,
         onDidClose: close.event,
-        close: () => void runs.cancel(),
+        close: () => { if (cancelEntry) void runs.cancel(cancelEntry); },
         open: async () => {
           const say = (text: string) => write.fire(`${text.replace(/\r?\n/g, '\r\n')}\r\n`);
           try {
@@ -30,6 +31,7 @@ export function createPipelineTask(
             const wanted = typeof resolved.pipeline === 'string' && folder ? path.resolve(folder.root, resolved.pipeline) : undefined;
             const entry = wanted ? model.entry(wanted) : folder && folder.pipelines.size === 1 ? [...folder.pipelines.values()][0] : model.current();
             if (!entry) throw new Error("No pipeline to run. Set 'pipeline' in the task to the file to run.");
+            cancelEntry = entry;
             const selection = selectByName(entry.loaded.pipeline, { stage: resolved.stage, job: resolved.job });
             const names = new Map(entry.loaded.pipeline.stages.flatMap((s) => s.jobs).map((j) => [j.id, j.displayName]));
             const result = await runs.start(entry, selection, (event) => {

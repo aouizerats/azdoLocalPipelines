@@ -11,8 +11,22 @@ interface IndexEntry {
   savedAt: number;
 }
 
+const cacheLocks = new Map<string, Promise<void>>();
 const sha = (data: string | Buffer) => crypto.createHash('sha256').update(data).digest('hex');
 
+async function withCacheLock<T>(key: string, action: () => Promise<T>): Promise<T> {
+  const previous = cacheLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  cacheLocks.set(key, current);
+  await previous;
+  try {
+    return await action();
+  } finally {
+    release();
+    if (cacheLocks.get(key) === current) cacheLocks.delete(key);
+  }
+}
 /**
  * Resolves a cache key such as `npm | "$(Agent.OS)" | package-lock.json`.
  * A quoted segment is literal. A segment that names a file (or matches files) is
@@ -102,15 +116,17 @@ export async function cache(ctx: StepContext): Promise<StepOutcome> {
       post.log('The job did not succeed; the cache is not saved.');
       return { result: 'succeeded' };
     }
-    const entry = sha(scopedKey).slice(0, 32);
-    if (!(await post.backend.cacheSave(target, path.join(store, entry)))) {
-      post.warn(`Cache path does not exist, nothing saved: ${target}`);
-      return { result: 'succeeded' };
-    }
-    const index = readIndex().filter((e) => e.key !== scopedKey);
-    index.push({ key: scopedKey, entry, savedAt: Date.now() });
-    fs.mkdirSync(store, { recursive: true });
-    fs.writeFileSync(indexFile, JSON.stringify(index, null, 2));
+    await withCacheLock(store, async () => {
+      const entry = sha(scopedKey).slice(0, 32);
+      if (!(await post.backend.cacheSave(target, path.join(store, entry)))) {
+        post.warn(`Cache path does not exist, nothing saved: ${target}`);
+        return;
+      }
+      const index = readIndex().filter((e) => e.key !== scopedKey);
+      index.push({ key: scopedKey, entry, savedAt: Date.now() });
+      fs.mkdirSync(store, { recursive: true });
+      fs.writeFileSync(indexFile, JSON.stringify(index, null, 2));
+    });
     post.log(`Saved ${target} to the local cache under key: ${key}`);
     return { result: 'succeeded' };
   });

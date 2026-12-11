@@ -108,7 +108,7 @@ Everything below is from real runs of the demo pipeline in Docker containers on 
 
 <img src="docs/assets/ext-parameters.png" alt="The Parameters quick pick showing includeWindows set to false for local runs, with the Windows job gone from the Pipelines view" width="900" />
 
-**5. Run it.** Jobs run two at a time in containers. The tree shows each step as it starts and finishes, and the graph updates alongside it.
+**5. Run it.** Jobs run two at a time across all active pipelines (configurable with `azpLocal.maxParallelJobs`) in containers. Different pipeline files can run at once; a second run of the same file is blocked until its current run finishes. The tree shows each step as it starts and finishes, and the graph updates alongside it.
 
 <img src="docs/assets/ext-running.png" alt="A run in progress: the Pipelines view with the Unit tests linux_node22 job expanded to its steps, and the graph showing the Validate stage running" width="900" />
 
@@ -214,7 +214,7 @@ corpus/          pipelines from other ecosystems with their recorded expansions
 ```
 azp-local graph  [file]            stages, jobs and steps, as text or --json
 azp-local expand [file]            the YAML after template expansion
-azp-local run    [file] [options]  --stage, --from-stage, --job, --step job:step, --rerun-failed
+azp-local run    [file ...] [options]  --stage, --from-stage, --job, --step job:step, --rerun-failed
 azp-local doctor                   Docker, images, disk, and what needs a decision
 azp-local runs                     past local runs
 ```
@@ -227,6 +227,8 @@ azp-local runs                     past local runs
 | `--step <job>:<step>` | Run a job up to and including a step |
 | `--rerun-failed` | Run again what did not pass in the last run |
 | `--param name=value`, `--var name=value` | Pipeline parameters and variables |
+| Multiple files after `run` | Run different pipelines concurrently in one invocation |
+| `--max-parallel <n>` | Maximum active jobs across all pipelines (default 2) |
 | `--yes` | Do not prompt |
 | `--keep-on-failure` | Keep a failed job's container |
 
@@ -287,7 +289,7 @@ Known limits:
 - `PublishTestResults@2` reads JUnit only; other formats are reported as not run.
 - Doctor does not yet list commands a pipeline calls that the image lacks.
 - Reusing an earlier job result does not check whether the YAML changed since.
-- Multi-root workspaces are handled per folder; one run at a time.
+- Different pipeline files can run concurrently in VS Code; a pipeline file cannot be started again until its active run finishes. `azpLocal.maxParallelJobs` caps active jobs across all runs. The CLI accepts multiple pipeline files in one `run` command and applies the same cap with `--max-parallel`.
 
 A local pass means the steps work on your machine. It does not satisfy a branch policy or prove the run passes on Azure DevOps.
 

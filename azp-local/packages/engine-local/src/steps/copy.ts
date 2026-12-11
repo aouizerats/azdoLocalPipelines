@@ -1,48 +1,9 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import picomatch from 'picomatch';
 import type { StepContext, StepOutcome } from '../context';
-
-const COPY_SCRIPT = String.raw`
-const fs = require('fs');
-const path = require('path');
-const options = JSON.parse(process.env.AZP_COPY_OPTIONS);
-const patterns = options.patterns.map(({ source, flags, exclude }) => ({ regex: new RegExp(source, flags), exclude }));
-const files = [];
-function walk(dir, relative, ancestors) {
-  const real = fs.realpathSync(dir);
-  if (ancestors.has(real)) throw new Error('Directory symlink cycle: ' + dir);
-  const next = new Set(ancestors).add(real);
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const file = path.join(dir, entry.name);
-    const rel = relative ? relative + '/' + entry.name : entry.name;
-    const stat = fs.statSync(file);
-    if (stat.isDirectory()) walk(file, rel, next);
-    else if (stat.isFile()) {
-      let selected = false;
-      for (const pattern of patterns) {
-        if (pattern.regex.test(rel)) selected = !pattern.exclude;
-      }
-      if (selected) files.push({ file, rel, stat });
-    }
-  }
-}
-walk(options.source, '', new Set());
-console.log('Found ' + files.length + ' matching file(s)');
-for (const item of files) {
-  const target = path.join(options.target, options.flatten ? path.basename(item.rel) : item.rel);
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  try {
-    fs.copyFileSync(item.file, target, options.overwrite ? 0 : fs.constants.COPYFILE_EXCL);
-  } catch (error) {
-    if (!options.overwrite && error.code === 'EEXIST') {
-      console.log('Skipping existing file: ' + target);
-      continue;
-    }
-    throw error;
-  }
-  if (options.preserveTimestamp) fs.utimesSync(target, item.stat.atime, item.stat.mtime);
-  console.log('Copied ' + item.rel + ' to ' + target);
-}
-`;
+import { listDirectory } from '../workspace';
 
 export async function copyFiles(ctx: StepContext): Promise<StepOutcome> {
   const target = ctx.input('TargetFolder');
@@ -74,6 +35,43 @@ export async function copyFiles(ctx: StepContext): Promise<StepOutcome> {
     overwrite: ctx.boolInput('OverWrite', false),
     preserveTimestamp: ctx.boolInput('preserveTimestamp', false),
   };
-  const result = await ctx.exec(['node', '-e', COPY_SCRIPT], { env: { AZP_COPY_OPTIONS: JSON.stringify(options) } });
-  return result.code === 0 ? { result: 'succeeded' } : { result: 'failed', message: `CopyFiles@2 failed with exit code ${result.code}.` };
+  const compiledPatterns = patterns.map(({ source: regex, flags, exclude }) => ({ regex: new RegExp(regex, flags), exclude }));
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'azpl-copy-files-'));
+  try {
+    const copied = await ctx.backend.copyOut(options.source, temporary, options.preserveTimestamp);
+    if (!copied) return { result: 'failed', message: `CopyFiles@2 source folder does not exist: ${options.source}` };
+    if (copied.skippedLinks > 0) ctx.warn(`${copied.skippedLinks} symbolic link(s) in ${options.source} were not copied.`);
+
+    const files = listDirectory(temporary, options.preserveTimestamp);
+    const selected: ReturnType<typeof listDirectory> = [];
+    const destinations = new Set<string>();
+    for (const file of files) {
+      let matches = false;
+      for (const pattern of compiledPatterns) {
+        if (pattern.regex.test(file.rel)) matches = !pattern.exclude;
+      }
+      if (!matches) continue;
+
+      const relative = options.flatten ? path.posix.basename(file.rel) : file.rel;
+      const destination = ctx.backend.p.join(options.target, ...relative.split('/'));
+      const destinationKey = ctx.backend.os === 'Windows_NT' ? destination.toLowerCase() : destination;
+      if (!options.overwrite && (destinations.has(destinationKey) || await ctx.backend.exists(destination))) {
+        ctx.log(`Skipping existing file: ${destination}`);
+        continue;
+      }
+      destinations.add(destinationKey);
+      selected.push({ ...file, rel: relative });
+    }
+
+    ctx.log(`Found ${selected.length} matching file(s)`);
+    if (selected.length > 0) {
+      await ctx.backend.copyIn(selected, options.target);
+      for (const file of selected) {
+        ctx.log(`Copied ${file.rel} to ${ctx.backend.p.join(options.target, ...file.rel.split('/'))}`);
+      }
+    }
+    return { result: 'succeeded' };
+  } finally {
+    fs.rmSync(temporary, { recursive: true, force: true });
+  }
 }

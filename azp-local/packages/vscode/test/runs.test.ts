@@ -36,7 +36,10 @@ vi.mock('@azp-local/core', async (importOriginal) => ({
   startRun: mocks.startRun,
 }));
 
-vi.mock('@azp-local/engine-local', () => ({ LocalEngine: class {} }));
+vi.mock('@azp-local/engine-local', () => ({
+  JobConcurrencyLimiter: class { setLimit() {} },
+  LocalEngine: class {},
+}));
 
 import { RunController } from '../src/runs';
 import { snapshot } from '../src/graphPanel';
@@ -94,7 +97,7 @@ describe('RunController history during a run', () => {
     expect(controller.active).toBe(active);
     await controller.start(entry as never, { kind: 'pipeline' });
     expect(mocks.startRun).toHaveBeenCalledOnce();
-    expect(mocks.warning).toHaveBeenCalledWith('A local run is already in progress.', 'Cancel it');
+    expect(mocks.information).toHaveBeenCalledWith(`A run of ${path.relative(root, file)} is already in progress.`);
     onEvent({ type: 'log', jobId: 'job', stepId: 'step', at: 1, line: 'live output', stream: 'out' });
     expect(controller.logText('job', 'step', 'live', root)).toContain('live output');
     expect(controller.logText('job', 'step', 'past', root)).toBe('saved log\n');
@@ -108,6 +111,46 @@ describe('RunController history during a run', () => {
     await running;
     expect(controller.running).toBe(false);
     expect(controller.shown?.runId).toBe('past');
+    controller.dispose();
+  });
+
+  it('runs different pipeline files concurrently and rejects a duplicate active file', async () => {
+    const root = path.resolve('workspace');
+    const files = [path.join(root, 'first.yml'), path.join(root, 'second.yml')];
+    const readFile = (name: string) => files.includes(name) ? 'steps:\n- script: echo hello\n' : undefined;
+    const config = loadConfig(root, readFile);
+    const loaded = files.map((file) => loadPipeline(file, { workspaceRoot: root, readFile, config }));
+    let buildId = 0;
+    const folder = {
+      root, name: 'workspace', config,
+      store: { nextBuildId: () => ++buildId, revision: () => 1 },
+    } as unknown as FolderState;
+    const entries = files.map((file, index) => ({ folder, file, loaded: loaded[index] }));
+    const model = {
+      folders: [folder],
+      onDidChange: () => ({ dispose() {} }),
+      load: (_folder: FolderState, file: string) => entries.find((entry) => entry.file === file)!,
+      inputs: () => ({ variables: {} }),
+    } as unknown as WorkspaceModel;
+    let runId = 0;
+    const finish: Array<() => void> = [];
+    mocks.startRun.mockImplementation(() => ({
+      runId: `live-${++runId}`,
+      done: new Promise((resolve) => finish.push(() => resolve({ result: 'succeeded', gaps: [] }))),
+      cancel: mocks.cancel,
+    }));
+    const controller = new RunController({ asAbsolutePath: (value: string) => value, globalStorageUri: { fsPath: root } } as never, model);
+
+    const first = controller.start(entries[0] as never, { kind: 'pipeline' });
+    const second = controller.start(entries[1] as never, { kind: 'pipeline' });
+    await controller.start(entries[0] as never, { kind: 'pipeline' });
+
+    expect(mocks.startRun).toHaveBeenCalledTimes(2);
+    expect(controller.activeRuns.size).toBe(2);
+    expect(mocks.information).toHaveBeenCalledWith(`A run of ${path.relative(root, files[0])} is already in progress.`);
+    finish.forEach((complete) => complete());
+    await Promise.all([first, second]);
+    expect(controller.activeRuns.size).toBe(0);
     controller.dispose();
   });
 
@@ -152,10 +195,11 @@ describe('RunController history during a run', () => {
     expect(controller.latestFor(entries[1])?.runId).toBe('other');
     expect(listRuns).toHaveBeenCalledTimes(2);
 
-    controller.active = { ...controller.latestFor(entries[0])!, runId: 'running', live: true };
+    const active = { ...controller.latestFor(entries[0])!, runId: 'running', live: true };
+    controller.activeRuns.add(active);
     expect(controller.latestFor(entries[0])?.runId).toBe('running');
     expect(controller.latestFor(entries[1])?.runId).toBe('other');
-    controller.active = undefined;
+    controller.activeRuns.delete(active);
 
     history = history.filter((run) => run.runId !== 'new');
     controller.forget('new', folder);

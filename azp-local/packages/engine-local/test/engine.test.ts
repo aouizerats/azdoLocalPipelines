@@ -18,7 +18,7 @@ import {
   type RunEvent,
   type Selection,
 } from '@azp-local/core';
-import { DockerClient, LocalEngine, parseDockerHost } from '../src';
+import { DockerClient, JobConcurrencyLimiter, LocalEngine, parseDockerHost } from '../src';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'azpl-engine-'));
 const workspace = path.join(tmp, 'repo');
@@ -123,6 +123,49 @@ beforeAll(() => {
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 describe('local engine (host mode)', () => {
+  it('shares the active-job limit across concurrent pipeline runs', async () => {
+    const config = loadConfig(workspace);
+    const store = new RunStore(path.join(tmp, 'parallel-store'));
+    const limiter = new JobConcurrencyLimiter(1);
+    let active = 0;
+    let maximum = 0;
+    const runPipeline = (name: string) => {
+      const file = path.join(workspace, `${name}.yml`);
+      fs.writeFileSync(file, `pool: testpool\nsteps:\n  - script: node -e "setTimeout(() => {}, 100)"\n`);
+      const { pipeline } = loadPipeline(file, { workspaceRoot: workspace, config });
+      const buildId = store.nextBuildId();
+      const plan = createPlan(pipeline, { kind: 'pipeline' }, { history: store, buildId, buildNumber: String(buildId) });
+      const engine = new LocalEngine({
+        imagesDir: path.join(tmp, 'images'),
+        cacheDir: store.cacheDir,
+        homeDir: path.join(tmp, 'home'),
+        hostScratchDir: path.join(tmp, 'scratch'),
+        maxParallelJobs: 4,
+        jobLimiter: limiter,
+      });
+      return startRun({
+        engine,
+        plan,
+        store,
+        workspaceRoot: workspace,
+        config,
+        hooks: {
+          getSecret: async () => undefined,
+          confirm: async () => false,
+          approveIsolation: async () => true,
+        },
+        onEvent: (event) => {
+          if (event.type === 'job.started') maximum = Math.max(maximum, ++active);
+          if (event.type === 'job.finished') active--;
+        },
+      }).done;
+    };
+
+    await Promise.all([runPipeline('parallel-a'), runPipeline('parallel-b')]);
+    expect(maximum).toBe(1);
+    expect(active).toBe(0);
+  });
+
   it('checks out a copy without ignored files, and passes variables between steps', async () => {
     const out = await run(`
 pool: testpool

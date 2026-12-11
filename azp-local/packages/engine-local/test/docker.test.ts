@@ -21,10 +21,22 @@ const frame = (stream: 1 | 2, text: string) => {
 const seen: { method: string; url: string; body: Buffer }[] = [];
 let server: http.Server;
 let docker: DockerClient;
+let activeArchiveUploads = 0;
+let maxActiveArchiveUploads = 0;
+let rejectConcurrentArchiveUploads = false;
+let transientArchiveFailures = 0;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'azpl-docker-'));
 
 beforeAll(async () => {
   server = http.createServer(async (req, res) => {
+    const archiveUpload = req.method === 'PUT' && req.url?.startsWith('/containers/c1/archive');
+    let concurrentArchiveUpload = false;
+    if (archiveUpload) {
+      activeArchiveUploads++;
+      maxActiveArchiveUploads = Math.max(maxActiveArchiveUploads, activeArchiveUploads);
+      concurrentArchiveUpload = activeArchiveUploads > 1;
+      res.once('finish', () => { activeArchiveUploads--; });
+    }
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const body = Buffer.concat(chunks);
@@ -45,7 +57,16 @@ beforeAll(async () => {
       return res.end(all.subarray(20));
     }
     if (url.pathname === '/exec/e1/json') return json(200, { ExitCode: 3 });
-    if (url.pathname === '/containers/c1/archive' && req.method === 'PUT') return res.writeHead(200).end();
+    if (url.pathname === '/containers/c1/archive' && req.method === 'PUT') {
+      if (transientArchiveFailures > 0) {
+        transientArchiveFailures--;
+        return json(499, { message: 'archive upload interrupted' });
+      }
+      if (rejectConcurrentArchiveUploads && concurrentArchiveUpload) {
+        return json(499, { message: 'concurrent archive upload interrupted' });
+      }
+      return res.writeHead(200).end();
+    }
     if (url.pathname === '/containers/c1/archive' && req.method === 'GET') {
       if (url.searchParams.get('path') === '/missing') return json(404, { message: 'Could not find the file /missing in container c1' });
       res.writeHead(200, { 'Content-Type': 'application/x-tar' });
@@ -93,7 +114,7 @@ describe('Docker Engine API client', () => {
     const text = path.join(tmp, 'notes.txt');
     fs.writeFileSync(script, '#!/bin/sh\necho hi\n');
     fs.writeFileSync(text, 'a\r\nb\r\n');
-    await docker.putArchive('c1', '/__w/1/s', packFiles([{ abs: script, rel: 'ci/run.sh' }, { abs: text, rel: 'notes.txt' }], true));
+    await docker.putArchive('c1', '/__w/1/s', () => packFiles([{ abs: script, rel: 'ci/run.sh' }, { abs: text, rel: 'notes.txt' }], true));
     const request = seen.find((r) => r.method === 'PUT')!;
     expect(request.url).toBe('/containers/c1/archive?path=%2F__w%2F1%2Fs');
 
@@ -102,6 +123,25 @@ describe('Docker Engine API client', () => {
     expect(await extractTar(Readable.from([request.body]), out, false)).toEqual({ files: 2, skippedLinks: 0 });
     expect(fs.readFileSync(path.join(out, 'notes.txt'), 'utf8')).toBe('a\nb\n'); // line endings as a commit would hold them
     expect(fs.readFileSync(path.join(out, 'ci', 'run.sh'), 'utf8')).toContain('echo hi');
+  });
+
+  it('serializes archive uploads and retries transient HTTP 499 responses', async () => {
+    const before = seen.filter((request) => request.method === 'PUT').length;
+    activeArchiveUploads = 0;
+    maxActiveArchiveUploads = 0;
+    rejectConcurrentArchiveUploads = true;
+    transientArchiveFailures = 1;
+    try {
+      await Promise.all([
+        docker.putArchive('c1', '/first', () => packBuffer('first.txt', 'first')),
+        docker.putArchive('c1', '/second', () => packBuffer('second.txt', 'second')),
+      ]);
+    } finally {
+      rejectConcurrentArchiveUploads = false;
+      transientArchiveFailures = 0;
+    }
+    expect(maxActiveArchiveUploads).toBe(1);
+    expect(seen.filter((request) => request.method === 'PUT')).toHaveLength(before + 3);
   });
 
   it('downloads a path as a tar stream, and reports a missing one as undefined', async () => {

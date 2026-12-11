@@ -50,7 +50,27 @@ import { publishCoverage, publishTestResults } from './steps/publish';
 import { runScript, runScriptTask } from './steps/script';
 import { listDirectory, packFiles } from './workspace';
 
-export type LocalEngineOptions = Pick<EngineSettings, 'imagesDir' | 'cacheDir' | 'homeDir'> & Partial<EngineSettings>;
+export type LocalEngineOptions = Pick<EngineSettings, 'imagesDir' | 'cacheDir' | 'homeDir'> & Partial<EngineSettings> & { jobLimiter?: JobConcurrencyLimiter };
+
+export class JobConcurrencyLimiter {
+  private readonly slots: Semaphore;
+
+  constructor(maxParallelJobs: number) {
+    this.slots = new Semaphore(Math.max(1, maxParallelJobs));
+  }
+
+  setLimit(maxParallelJobs: number): void {
+    this.slots.setLimit(maxParallelJobs);
+  }
+
+  acquire(signal?: AbortSignal): Promise<boolean> {
+    return this.slots.acquire(signal);
+  }
+
+  release(): void {
+    this.slots.release();
+  }
+}
 
 class EventQueue implements AsyncIterable<RunEvent> {
   private readonly items: RunEvent[] = [];
@@ -81,21 +101,45 @@ class EventQueue implements AsyncIterable<RunEvent> {
 }
 
 class Semaphore {
-  private readonly waiting: (() => void)[] = [];
-  constructor(private free: number) {}
+  private readonly waiting: { resolve: (acquired: boolean) => void; signal?: AbortSignal; abort?: () => void }[] = [];
+  private active = 0;
+  constructor(private limit: number) {}
 
-  async acquire(): Promise<void> {
-    if (this.free > 0) {
-      this.free--;
-      return;
+  async acquire(signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) return false;
+    if (this.active < this.limit) {
+      this.active++;
+      return true;
     }
-    await new Promise<void>((resolve) => this.waiting.push(resolve));
+    return new Promise((resolve) => {
+      const waiter: (typeof this.waiting)[number] = { resolve, signal };
+      waiter.abort = () => {
+        const index = this.waiting.indexOf(waiter);
+        if (index >= 0) this.waiting.splice(index, 1);
+        resolve(false);
+      };
+      this.waiting.push(waiter);
+      signal?.addEventListener('abort', waiter.abort, { once: true });
+    });
+  }
+
+  setLimit(limit: number): void {
+    this.limit = Math.max(1, limit);
+    this.drain();
   }
 
   release(): void {
-    const next = this.waiting.shift();
-    if (next) next();
-    else this.free++;
+    this.active--;
+    this.drain();
+  }
+
+  private drain(): void {
+    while (this.active < this.limit && this.waiting.length > 0) {
+      const next = this.waiting.shift()!;
+      if (next.abort) next.signal?.removeEventListener('abort', next.abort);
+      this.active++;
+      next.resolve(true);
+    }
   }
 }
 
@@ -111,20 +155,23 @@ function requireImage(image: string, label: string): void {
 export class LocalEngine implements Engine {
   readonly id = 'local';
   readonly settings: EngineSettings;
+  private readonly jobLimiter: JobConcurrencyLimiter;
 
   constructor(options: LocalEngineOptions) {
+    const { jobLimiter, ...settings } = options;
     this.settings = {
       hostScratchDir: path.join(os.tmpdir(), 'azpl'),
       maxParallelJobs: 2,
       keepContainersOnFailure: false,
       matchHostedHardware: false,
       platform: process.platform,
-      ...options,
+      ...settings,
     };
+    this.jobLimiter = jobLimiter ?? new JobConcurrencyLimiter(this.settings.maxParallelJobs);
   }
 
   start(plan: RunPlan, io: RunIO): RunHandle {
-    const run = new Run(plan, io, this.settings);
+    const run = new Run(plan, io, this.settings, this.jobLimiter);
     void run.main();
     return { events: run.queue, cancel: () => run.cancel() };
   }
@@ -152,6 +199,7 @@ class Run {
     readonly plan: RunPlan,
     readonly io: RunIO,
     readonly settings: EngineSettings,
+    readonly jobLimiter: JobConcurrencyLimiter,
   ) {
     this.state = new RunState(plan.pipeline);
     this.slots = new Semaphore(Math.max(1, settings.maxParallelJobs));
@@ -345,16 +393,24 @@ class Run {
         group = this.groupSlots.get(groupKey) ?? new Semaphore(job.maxParallel);
         this.groupSlots.set(groupKey, group);
       }
-      await group?.acquire();
-      await this.slots.acquire();
+      let groupAcquired = false;
+      let slotsAcquired = false;
+      let globalSlotAcquired = false;
       try {
+        groupAcquired = !group || await group.acquire(this.cancelSignal.signal);
+        if (!groupAcquired) return this.finishJob(job, 'canceled', 'The run was canceled before this job started.');
+        slotsAcquired = await this.slots.acquire(this.cancelSignal.signal);
+        if (!slotsAcquired) return this.finishJob(job, 'canceled', 'The run was canceled before this job started.');
+        globalSlotAcquired = await this.jobLimiter.acquire(this.cancelSignal.signal);
+        if (!globalSlotAcquired) return this.finishJob(job, 'canceled', 'The run was canceled before this job started.');
         if (this.state.canceled) return this.finishJob(job, 'canceled', 'The run was canceled before this job started.');
         const runner = new JobRunner(this, pj, stage);
         const done = await runner.execute(target, bag, unknown);
         this.finishJob(job, done.result, done.message, done.outputs, done.shell);
       } finally {
-        this.slots.release();
-        group?.release();
+        if (globalSlotAcquired) this.jobLimiter.release();
+        if (slotsAcquired) this.slots.release();
+        if (groupAcquired) group?.release();
       }
     } catch (err) {
       this.finishJob(job, 'failed', `The job stopped on an error: ${(err as Error).message}`);

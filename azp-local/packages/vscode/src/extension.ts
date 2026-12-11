@@ -285,7 +285,7 @@ export function activate(context: vscode.ExtensionContext): ExtensionApi {
     if (entry) panels.show(entry, undefined, shown);
   });
   register('azpLocal.deleteRun', (node: RunNode) => {
-    if (runs.active?.runId === node.meta.runId && samePath(runs.active.folder.root, node.folder.root)) {
+    if ([...runs.activeRuns].some((run) => run.runId === node.meta.runId && samePath(run.folder.root, node.folder.root))) {
       return void vscode.window.showInformationMessage('The active run cannot be deleted until it has finished.');
     }
     node.folder.store.deleteRun(node.meta.runId);

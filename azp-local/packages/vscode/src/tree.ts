@@ -188,7 +188,7 @@ export class HistoryTree implements vscode.TreeDataProvider<RunNode> {
 
   constructor(
     private readonly model: Pick<WorkspaceModel, 'folders' | 'onDidChange'>,
-    private readonly runs: Pick<RunController, 'active' | 'onDidChange' | 'onDidFinish'>,
+    private readonly runs: Pick<RunController, 'activeRuns' | 'onDidChange' | 'onDidFinish'>,
   ) {
     model.onDidChange(() => this.changed.fire());
     runs.onDidFinish(() => this.changed.fire());
@@ -222,7 +222,8 @@ export class HistoryTree implements vscode.TreeDataProvider<RunNode> {
     const item = new vscode.TreeItem(`${meta.runId} · ${selection}`, vscode.TreeItemCollapsibleState.None);
     item.id = `${folder.root}:${meta.runId}`;
     item.contextValue = 'run';
-    const live = this.runs.active?.runId === meta.runId && this.runs.active.live && samePath(this.runs.active.folder.root, folder.root);
+    const liveRun = [...this.runs.activeRuns].find((run) => run.runId === meta.runId && samePath(run.folder.root, folder.root));
+    const live = !!liveRun?.live;
     item.iconPath = stateIcon(live ? 'running' : (meta.result ?? 'canceled'));
     const took = meta.finishedAt ? formatDuration(meta.finishedAt - meta.startedAt) : live ? 'running' : 'interrupted';
     item.description = `${folder.name} · ${path.relative(folder.root, meta.pipelineFile)} · ${took} · ${new Date(meta.startedAt).toLocaleString()}`;

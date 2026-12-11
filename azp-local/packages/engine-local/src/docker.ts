@@ -79,6 +79,8 @@ export interface ContainerConfig {
 }
 
 export class DockerClient {
+  private archiveUpload = Promise.resolve();
+
   constructor(readonly endpoint: DockerEndpoint) {}
 
   /** The first endpoint that answers a ping. */
@@ -335,14 +337,33 @@ export class DockerClient {
   }
 
   /** Extracts a tar stream into a directory of the container. */
-  async putArchive(container: string, dir: string, tar: Readable): Promise<void> {
-    const res = await this.request('PUT', `/containers/${container}/archive`, {
-      query: { path: dir },
-      headers: { 'Content-Type': 'application/x-tar' },
-      body: tar,
-    });
-    const text = await DockerClient.text(res);
-    if ((res.statusCode ?? 500) >= 400) throw DockerClient.error(text, res.statusCode);
+  async putArchive(container: string, dir: string, createTar: () => Readable): Promise<void> {
+    const previous = this.archiveUpload;
+    let release!: () => void;
+    this.archiveUpload = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const res = await this.request('PUT', `/containers/${container}/archive`, {
+          query: { path: dir },
+          headers: { 'Content-Type': 'application/x-tar' },
+          body: createTar(),
+        });
+        const text = await DockerClient.text(res);
+        const status = res.statusCode ?? 500;
+        if (status < 400) return;
+        const error = DockerClient.error(text, status);
+        if (status !== 499 || attempt === 2) {
+          if (status === 499) {
+            throw new DockerError(`${error.message} after ${attempt + 1} archive upload attempt(s).`, status);
+          }
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
+      }
+    } finally {
+      release();
+    }
   }
 
   /** A tar stream of a file or directory of the container, or undefined when the path does not exist. */

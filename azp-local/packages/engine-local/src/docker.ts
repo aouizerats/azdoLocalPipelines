@@ -79,7 +79,8 @@ export interface ContainerConfig {
 }
 
 export class DockerClient {
-  private archiveUpload = Promise.resolve();
+  // Concurrent pipeline engines create separate clients for the same daemon.
+  private static readonly archiveUploads = new Map<string, Promise<void>>();
 
   constructor(readonly endpoint: DockerEndpoint) {}
 
@@ -338,9 +339,13 @@ export class DockerClient {
 
   /** Extracts a tar stream into a directory of the container. */
   async putArchive(container: string, dir: string, createTar: () => Readable): Promise<void> {
-    const previous = this.archiveUpload;
+    const endpoint = this.endpoint.socketPath
+      ? `socket:${this.endpoint.socketPath}`
+      : `tcp:${this.endpoint.host ?? 'localhost'}:${this.endpoint.port ?? 80}`;
+    const previous = DockerClient.archiveUploads.get(endpoint);
     let release!: () => void;
-    this.archiveUpload = new Promise<void>((resolve) => { release = resolve; });
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    DockerClient.archiveUploads.set(endpoint, pending);
     await previous;
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -363,6 +368,7 @@ export class DockerClient {
       }
     } finally {
       release();
+      if (DockerClient.archiveUploads.get(endpoint) === pending) DockerClient.archiveUploads.delete(endpoint);
     }
   }
 

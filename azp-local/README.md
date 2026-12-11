@@ -77,6 +77,8 @@ azp-local runs                     past local runs
 
 Pass multiple pipeline files to one `run` command to run different pipelines concurrently. `--max-parallel <n>` caps active jobs across all pipelines and within each pipeline (default 2). A pipeline file can only have one active run at a time; stage/job/step selection and `--rerun-failed` apply to one pipeline.
 
+Docker archive uploads (including checkout copies) are serialized per daemon endpoint across pipeline runs in the same process, avoiding overlapping uploads that can trigger HTTP 499 responses. Other job operations remain concurrent; separate CLI processes or VS Code windows do not share this queue.
+
 Secrets for variable groups come from `AZP_SECRET_<NAME>` environment variables, a `--secrets` file kept outside the repository, or a prompt.
 
 Job container images can use runtime expressions and variables populated from dependency outputs. Missing or unresolved images fail the job before Docker starts. Azure registry service connection endpoints are not imported; pulls do not supply registry credentials.

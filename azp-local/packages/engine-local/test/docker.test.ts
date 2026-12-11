@@ -29,7 +29,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'azpl-docker-'));
 
 beforeAll(async () => {
   server = http.createServer(async (req, res) => {
-    const archiveUpload = req.method === 'PUT' && req.url?.startsWith('/containers/c1/archive');
+    const archiveUpload = req.method === 'PUT' && /^\/containers\/c[12]\/archive\?/.test(req.url ?? '');
     let concurrentArchiveUpload = false;
     if (archiveUpload) {
       activeArchiveUploads++;
@@ -57,7 +57,8 @@ beforeAll(async () => {
       return res.end(all.subarray(20));
     }
     if (url.pathname === '/exec/e1/json') return json(200, { ExitCode: 3 });
-    if (url.pathname === '/containers/c1/archive' && req.method === 'PUT') {
+    if (archiveUpload) {
+      if (rejectConcurrentArchiveUploads) await new Promise((resolve) => setTimeout(resolve, 20));
       if (transientArchiveFailures > 0) {
         transientArchiveFailures--;
         return json(499, { message: 'archive upload interrupted' });
@@ -142,6 +143,39 @@ describe('Docker Engine API client', () => {
     }
     expect(maxActiveArchiveUploads).toBe(1);
     expect(seen.filter((request) => request.method === 'PUT')).toHaveLength(before + 3);
+  });
+
+  it('serializes uploads from separate pipeline clients using the same daemon', async () => {
+    const other = new DockerClient({ ...docker.endpoint, label: 'another pipeline' });
+    activeArchiveUploads = 0;
+    maxActiveArchiveUploads = 0;
+    rejectConcurrentArchiveUploads = true;
+    try {
+      await Promise.all([
+        docker.putArchive('c1', '/sources', () => packBuffer('first.txt', 'first')),
+        other.putArchive('c2', '/sources', () => packBuffer('second.txt', 'second')),
+      ]);
+    } finally {
+      rejectConcurrentArchiveUploads = false;
+    }
+    expect(maxActiveArchiveUploads).toBe(1);
+  });
+
+  it('releases the shared upload queue after retries are exhausted', async () => {
+    const other = new DockerClient({ ...docker.endpoint });
+    const before = seen.filter((request) => request.method === 'PUT').length;
+    transientArchiveFailures = 3;
+    try {
+      const results = await Promise.allSettled([
+        docker.putArchive('c1', '/sources', () => packBuffer('first.txt', 'first')),
+        other.putArchive('c2', '/sources', () => packBuffer('second.txt', 'second')),
+      ]);
+      expect(results[0]).toMatchObject({ status: 'rejected', reason: { status: 499, message: 'archive upload interrupted after 3 archive upload attempt(s).' } });
+      expect(results[1].status).toBe('fulfilled');
+      expect(seen.filter((request) => request.method === 'PUT')).toHaveLength(before + 4);
+    } finally {
+      transientArchiveFailures = 0;
+    }
   });
 
   it('downloads a path as a tar stream, and reports a missing one as undefined', async () => {

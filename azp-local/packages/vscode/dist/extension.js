@@ -16354,7 +16354,8 @@ var DockerClient = class _DockerClient {
     this.endpoint = endpoint;
   }
   endpoint;
-  archiveUpload = Promise.resolve();
+  // Concurrent pipeline engines create separate clients for the same daemon.
+  static archiveUploads = /* @__PURE__ */ new Map();
   /** The first endpoint that answers a ping. */
   static async connect(configured2) {
     const tried = [];
@@ -16580,11 +16581,13 @@ var DockerClient = class _DockerClient {
   }
   /** Extracts a tar stream into a directory of the container. */
   async putArchive(container, dir, createTar) {
-    const previous = this.archiveUpload;
+    const endpoint = this.endpoint.socketPath ? `socket:${this.endpoint.socketPath}` : `tcp:${this.endpoint.host ?? "localhost"}:${this.endpoint.port ?? 80}`;
+    const previous = _DockerClient.archiveUploads.get(endpoint);
     let release2;
-    this.archiveUpload = new Promise((resolve12) => {
+    const pending = new Promise((resolve12) => {
       release2 = resolve12;
     });
+    _DockerClient.archiveUploads.set(endpoint, pending);
     await previous;
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -16607,6 +16610,7 @@ var DockerClient = class _DockerClient {
       }
     } finally {
       release2();
+      if (_DockerClient.archiveUploads.get(endpoint) === pending) _DockerClient.archiveUploads.delete(endpoint);
     }
   }
   /** A tar stream of a file or directory of the container, or undefined when the path does not exist. */
